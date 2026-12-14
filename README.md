@@ -74,7 +74,11 @@ inside the guest.
 
 **Machine → Show Machines in Tracker** opens `~/airVM`. Each machine has
 its own folder with `settings`, `disk.qcow2` and the latest `qemu.log`.
-Windows machines also keep firmware variables and TPM state there. Back up
+The Windows preset stores TPM state there. With hardware acceleration,
+UEFI settings and boot entries reset at every power cycle. Booting an
+installed guest requires an EFI fallback loader on the disk. Software
+emulation saves UEFI settings in `vars.fd`. Keep the same acceleration
+setting throughout installation and subsequent boots. Back up
 the whole folder with the machine stopped. TPM state is stored on the host
 without encryption. Keep a separate copy of any recovery keys. Download
 diagnostics are in `~/airVM/download.log`.

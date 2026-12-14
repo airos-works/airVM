@@ -84,6 +84,15 @@ int main(int argc, char** argv)
 	assert(has("emulator,id=tpm0,path=" + root + "/Windows,, Summit"));
 	assert(has("if=pflash,unit=1,format=raw,file=" + root + "/Windows,, Summit/vars.fd"));
 	assert(has("order=c,once=d") && has("base=localtime"));
+	assert(!has("-bios"));
+	m.hardware = true;
+	assert(m.PrepareFirmware(root, "/missing").empty());
+	args = m.Command(root, true);
+	assert(has("nvmm") && has("-bios") && has("/boot/system/data/airVM/firmware/ovmf.bin"));
+	assert(has("tpm-crb,tpmdev=tpm0") && has("order=c,once=d"));
+	assert(none_of(args.begin(), args.end(), [](const string& a) {
+		return a.find("if=pflash") != string::npos;
+	}));
 	Process job;
 	assert(job.Start({"/bin/cat"}, root + "/log").empty());
 	assert(job.Send("quit\n"));

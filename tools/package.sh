@@ -11,6 +11,7 @@ mkdir -p "$stage"/{apps,lib/airVM,data/airVM/firmware,data/deskbar/menu/Applicat
 "$TOOLS/resattr/resattr" -O -o "$stage/apps/airVM" build/airVM.rsrc
 cp build/engine/qemu-system-x86_64 "$stage/lib/airVM/"
 cp build/engine/firmware/{bios-256k.bin,vgabios-stdvga.bin,kvmvapic.bin,uefi.fd,vars.fd,edk2-licenses.txt} "$stage/data/airVM/firmware/"
+cat build/engine/firmware/{vars,uefi}.fd > "$stage/data/airVM/firmware/ovmf.bin"
 mkdir -p "$stage/documentation/packages/airvm"
 cp build/tpm/libtpms/LICENSE "$stage/documentation/packages/airvm/libtpms-license.txt"
 cp build/engine/qemu-*/{COPYING,COPYING.LIB,LICENSE} "$stage/documentation/packages/airvm/"

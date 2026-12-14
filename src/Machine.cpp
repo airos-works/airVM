@@ -152,7 +152,7 @@ Machine::Load(const string& root, const string& folder)
 string
 Machine::PrepareFirmware(const string& root, const string& firmware) const
 {
-	if (guest != Windows)
+	if (guest != Windows || hardware)
 		return {};
 	string vars = root + "/" + name + "/vars.fd";
 	if (RegularFile(vars))
@@ -209,9 +209,17 @@ Machine::Command(const string& root, bool install) const
 	if (addSata)
 		args.insert(args.end(), {"-device", "ide-hd,bus=sata.0,drive=hd"});
 	if (guest == Windows) {
+		// NVMM stalls while EDK II rewrites flash. A combined ROM boots
+		// with volatile variables. TCG retains its per-machine flash.
+		if (hardware) {
+			args.insert(args.end(), {"-bios", "/boot/system/data/airVM/firmware/ovmf.bin"});
+		} else {
+			args.insert(args.end(), {
+				"-drive", "if=pflash,unit=0,format=raw,readonly=on,file=/boot/system/data/airVM/firmware/uefi.fd",
+				"-drive", "if=pflash,unit=1,format=raw,file=" + dir + "/vars.fd"
+			});
+		}
 		args.insert(args.end(), {
-			"-drive", "if=pflash,unit=0,format=raw,readonly=on,file=/boot/system/data/airVM/firmware/uefi.fd",
-			"-drive", "if=pflash,unit=1,format=raw,file=" + dir + "/vars.fd",
 			"-tpmdev", "emulator,id=tpm0,path=" + dir,
 			"-device", "tpm-crb,tpmdev=tpm0"
 		});
