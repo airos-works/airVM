@@ -520,6 +520,10 @@ Library::MessageReceived(BMessage* message)
 			int index = fSystem->Menu()->IndexOf(fSystem->Menu()->FindMarked());
 			fMemory->SetText(std::to_string(guests[index].memory).c_str());
 			fDisk->SetText(std::to_string(guests[index].disk).c_str());
+			// Windows PE stopped during HAL initialization on nested NVMM.
+			fHardware->SetValue(index != Windows && access("/dev/misc/nvmm", F_OK) == 0);
+			Status(index == Windows ? "Windows preview uses software by default."
+				: "Enter a name to create a machine.");
 			Refresh();
 			break;
 		}

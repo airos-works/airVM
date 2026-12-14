@@ -52,7 +52,10 @@ move the old image out of the library before downloading again.
 **Get Windows…** opens [Microsoft's download page](https://www.microsoft.com/software-download/windows11).
 Save the ISO locally and use **Choose ISO…**. Press a key at the DVD boot
 prompt. The Windows preset is experimental and uses Q35, UEFI and a
-software TPM 2.0. It does not provision Secure Boot keys. Setup may reject
+software TPM 2.0 over TIS. New Windows machines default to software
+emulation. In our nested NVMM test Windows 11 Setup stopped during boot
+with `HAL_INITIALIZATION_FAILED` (0x5C). Existing machines keep their
+acceleration setting. The preset does not provision Secure Boot keys. Setup may reject
 the virtual hardware. Installation choices, licenses and accounts stay with
 the user.
 
