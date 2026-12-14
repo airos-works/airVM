@@ -125,8 +125,13 @@ On a Linux host with KVM, NASM, xorriso and QEMU installed, `tests/kvm.sh`
 boots a marked disposable disk from CD, writes a boot sector, reboots
 without the CD and checks the disk.
 
-For the native round trip, run `tests/media.sh` and copy the resulting
-`Boot.iso` and `Boot test` folder into a fresh test user's `~/airVM/`.
+For the native round trip, run `tests/media.sh` and transfer the directory
+it prints to air/OS. Run `tests/native.sh /path/to/that/directory` there.
+The script runs the installed engine under NVMM and checks both boot
+messages using a disposable copy of the disk.
+
+For the GUI test, copy `Boot.iso` and the `Boot test` folder into a fresh
+test user's `~/airVM/`.
 Open airVM, select Boot test, boot from CD and check for the installation
 message. Power off, eject and start. Check for the hard disk boot message
 and examine the machine log for the active accelerator. Only use the
