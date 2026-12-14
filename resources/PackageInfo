@@ -9,6 +9,7 @@ copyrights {
 	"2026 airVM contributors"
 	"Fabrice Bellard and the QEMU contributors"
 	"The SeaBIOS developers"
+	"The EDK II and libtpms contributors"
 }
 licenses {
 	"GNU GPL v2"
@@ -23,6 +24,7 @@ requires {
 	haiku >= r1~beta6
 	lib:libstdc++
 	lib:libgcc_s
+	lib:libcrypto >= 3
 	lib:libglib_2.0
 	lib:libpixman_1
 	lib:libsdl2_2.0

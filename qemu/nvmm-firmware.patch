@@ -1,0 +1,45 @@
+--- a/target/i386/nvmm/nvmm-all.c
++++ b/target/i386/nvmm/nvmm-all.c
+@@ -1024,3 +1024,3 @@
+             error_report("NVMM: Failed to execute a VCPU.");
+-            abort();
++            _exit(EXIT_FAILURE);
+         }
+@@ -1078,2 +1078,6 @@
+-    if (!memory_region_is_ram(mr)) {
++    /* airVM attaches EDK II as two pflash devices. NVMM must be able
++     * to fetch code and read variables directly while ROMD is enabled.
++     * Writes trap. Drop the mapping for flash command/status mode. */
++    bool firmware = mr->rom_device && g_str_has_prefix(mr->name, "system.flash");
++    if (!memory_region_is_ram(mr) && !firmware) {
+         return;
+@@ -1098,3 +1102,19 @@
++    if (firmware) {
++        /* A change of ROMD mode emits del/add with the *new* mode
++         * visible on both calls. Only unmap ranges we actually added. */
++        static GHashTable *mapped;
++        gpointer key = (gpointer)(uintptr_t)start_pa;
++        if (!mapped) {
++            mapped = g_hash_table_new(g_direct_hash, g_direct_equal);
++        }
++        if (add) {
++            if (!memory_region_is_romd(mr) || !g_hash_table_add(mapped, key)) {
++                return;
++            }
++        } else if (!g_hash_table_remove(mapped, key)) {
++            return;
++        }
++    }
+     nvmm_update_mapping(start_pa, size, hva, add,
+-        memory_region_is_rom(mr), mr->name);
++        firmware || section->readonly || memory_region_is_rom(mr), mr->name);
+ }
+@@ -1160,5 +1180,5 @@
+     if (ret == -1) {
+-        error_report("NVMM: Failed to map HVA, HostVA:%p "
+-            "Size:%p bytes, error=%d",
+-            (void *)hva, (void *)size, errno);
++        error_report("NVMM cannot reserve guest memory. Reduce memory "
++                     "or close other applications and try again.");
++        exit(EXIT_FAILURE);
+     }

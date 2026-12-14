@@ -1,0 +1,29 @@
+diff --git a/src/tpm2/TpmProfile_Common.h b/src/tpm2/TpmProfile_Common.h
+index 15fb8f6..e64eb33 100644
+--- a/src/tpm2/TpmProfile_Common.h
++++ b/src/tpm2/TpmProfile_Common.h
+@@ -108,2 +108,4 @@
+  #define  BIG_ENDIAN_TPM       NO
++#elif defined __HAIKU__ && defined __x86_64__
++ #define  BIG_ENDIAN_TPM       NO
+ #else
+diff --git a/src/tpm2/simulator_sysheaders.h b/src/tpm2/simulator_sysheaders.h
+index 1b2064c..730fb60 100644
+--- a/src/tpm2/simulator_sysheaders.h
++++ b/src/tpm2/simulator_sysheaders.h
+@@ -89,3 +89,3 @@
+ typedef int socklen_t;
+-#elif defined(__unix__) || defined(__APPLE__)
++#elif defined(__HAIKU__) || defined(__unix__) || defined(__APPLE__)
+ #  include <unistd.h>
+diff --git a/src/tpm_library.c b/src/tpm_library.c
+index 7b2ea68..e07a138 100644
+--- a/src/tpm_library.c
++++ b/src/tpm_library.c
+@@ -564,3 +564,5 @@ void TPMLIB_LogPrintfA(unsigned int indent, const char *format, ...)
+     va_start(args, format);
+-    vdprintf(fd, format, args);
++    char output[2048];
++    vsnprintf(output, sizeof(output), format, args);
++    dprintf(fd, "%s", output);
+     va_end(args);

@@ -1,24 +1,126 @@
 # airVM
 
-A native virtual machine manager for x86_64 air/OS. The first release is
-designed for testing OS images and Summit builds. Each machine has a name,
-a memory limit, a growable virtual disk, and a CD drive. One guest runs at a
-time in its own window.
+A native virtual machine manager for x86_64 air/OS. Use it to try an OS image
+or keep separate test installations for Summit. One guest runs at a time in
+its own console window. This is a development build.
 
-## Design
+## First boot
 
-The library keeps creation, settings and power controls in one Be API window.
-The selected system sets the initial memory and disk sizes. Boot from CD
-starts the installer once. Reboots and Start use the virtual disk. The CD
-can also carry packages into an installed guest.
+Install the x86_64 HPKG with the system package installer and open airVM
+from Applications. Leave enough space on the home volume for the download,
+the extracted image and the growing disk. For a live air/OS host, use a
+persistent home volume before installing a guest.
 
-The engine builds on the NVMM port from
-[linuxvm](https://github.com/airos-works/linuxvm), following
-[airDroid](https://github.com/airos-works/airDroid)'s approach to acceleration
-and growable storage on BFS. An SDL console supports unmodified installers.
-QEMU provides a software CPU option for hosts without NVMM.
+1. Click **New**, enter a name and choose the guest system. Change the
+   memory in MiB and maximum disk size in GiB if needed. The disk grows as
+   the guest writes to it. Its capacity is fixed once created.
+2. Use **Choose ISO…** to insert a local installer or **Download ISO** to
+   fetch one of the images below. **Boot from CD** saves the machine and
+   starts its installer. For a new machine, **Machine → Download and Boot**
+   combines creation, download, verification, mounting and startup.
+3. Follow the installer in the guest window. The guest sees a new blank
+   disk. For Haiku or air/OS use DriveSetup inside the guest to prepare a
+   bootable BFS volume. The CD takes priority for one boot. Keep it mounted
+   while copying files.
+4. After shutdown, click **Eject**, then **Start**. Start saves changes
+   and gives priority to the hard disk. Double-clicking a saved machine
+   also starts it. For an installer that needs a fresh CD boot, use **Boot
+   from CD** again.
 
-## Development status
+**Shut Down** requests an ACPI shutdown. If the guest ignores it, shut down
+inside the guest. **Power Off…** can lose unwritten work. Stop the guest
+before changing settings or quitting airVM. If the console captures input,
+press Ctrl+Alt+G to release it.
 
-The implementation is under test on the [v1 branch](https://github.com/airos-works/airVM/tree/v1).
-There is no stable release yet.
+## Guest presets
+
+| Guest | Memory (MiB) | Disk (GiB) | Installer |
+| --- | ---: | ---: | --- |
+| air/OS | 4096 | 32 | x86_64 build a1b3d0a |
+| Haiku | 2048 | 16 | R1/beta6 x86_64 |
+| Ubuntu | 4096 | 48 | Desktop 24.04.5.1 amd64 |
+| Fedora | 4096 | 48 | Workstation 44 x86_64 |
+| Windows 11 | 4096 | 80 | Choose a Microsoft x64 ISO |
+| Other | 4096 | 32 | Choose a BIOS-bootable ISO |
+
+Downloads use HTTPS and a pinned SHA-256 digest. airVM decompresses the
+air/OS image after verification. It reuses files at the matching cache path.
+If an image is retired or a cached file is damaged, choose a local ISO or
+move the old image out of the library before downloading again.
+
+**Get Windows…** opens [Microsoft's download page](https://www.microsoft.com/software-download/windows11).
+Save the ISO locally and use **Choose ISO…**. Press a key at the DVD boot
+prompt. The Windows preset is experimental and uses Q35, UEFI and a
+software TPM 2.0. It does not provision Secure Boot keys. Setup may reject
+the virtual hardware. Installation choices, licenses and accounts stay with
+the user.
+
+## Testing a build
+
+The guest has outbound networking through QEMU user networking. Download a
+build inside the guest, or put it on a data ISO and insert that ISO before
+clicking **Start**. For example, on a development workstation with xorriso
+and the files to test in a directory called Summit-build, run
+
+```sh
+xorriso -as mkisofs -J -R -V Summit -o Summit.iso Summit-build/
+```
+
+**Machine → Show Machines in Tracker** opens `~/airVM`. Each machine has
+its own folder with `settings`, `disk.qcow2` and the latest `qemu.log`.
+Windows machines also keep firmware variables and TPM state there. Back up
+the whole folder with the machine stopped. TPM state is stored on the host
+without encryption. Keep a separate copy of any recovery keys. Download
+diagnostics are in `~/airVM/download.log`.
+
+## Engine and limits
+
+The Be API window manages a private build of QEMU 10.2.0. It uses the NVMM
+port from [linuxvm](https://github.com/airos-works/linuxvm) and follows
+[airDroid](https://github.com/airos-works/airDroid)'s approach to CPU
+acceleration and growable storage on BFS. SDL provides the graphical console.
+Hardware acceleration requires a working air/OS NVMM driver and virtualization
+enabled on the host. Clear the checkbox for software emulation. There is no
+GPU passthrough, snapshot management, live CD changing or unattended OS setup.
+
+## Build on Linux
+
+Use the air/OS x86_64 SDK with NVMM headers, airos-ci's HaikuPorts staging
+tools and a sibling linuxvm checkout. The build uses the cross compiler,
+Python 3, Meson, Ninja, pkg-config, GNU Autotools, libtool, make, patch, git,
+curl, bzip2 and xz. The icon is checked in. Only regenerating it requires
+airDroid's HVIF tools.
+
+```sh
+export AIROS_SDK=/data1/airos/sdk
+export AIROS_CI=/mnt/HaikuWork/src/airos-ci
+export AIROS_CACHE=/data2/airos/cache
+export LINUXVM="$PWD/../linuxvm"
+# Tested with linuxvm 08c25a1fbcebe09353fd72f7c4b0dd9a7f3f56e9
+JOBS=8 tools/build-qemu.sh
+tools/build.sh
+tools/package.sh
+```
+
+The output goes to `artifacts/`. Engine sources and staged dependencies
+stay in `build/`. The engine script patches a private copy of the linuxvm
+build, stages SDL, Pixman and OpenSSL, builds libtpms 0.10.3 and includes
+SeaBIOS and EDK II firmware. Use a clean build directory after changing
+SDKs or engine configuration.
+
+## Verification
+
+Run `tests/run.sh` with g++, qemu-img and qemu-io to check settings,
+argument escaping, disk allocation, UEFI persistence and child processes.
+Run `tests/download.sh` for an offline checksum and clean-up test. Run
+`tests/tpm.sh` on air/OS with airVM installed to check separate TPM stores.
+On a Linux host with KVM, NASM, xorriso and QEMU installed, `tests/kvm.sh`
+boots a marked disposable disk from CD, writes a boot sector, reboots
+without the CD and checks the disk.
+
+For the native round trip, run `tests/media.sh` and copy the resulting
+`Boot.iso` and `Boot test` folder into a fresh test user's `~/airVM/`.
+Open airVM, select Boot test, boot from CD and check for the installation
+message. Power off, eject and start. Check for the hard disk boot message
+and examine the machine log for the active accelerator. Only use the
+fixture with its disposable disk.

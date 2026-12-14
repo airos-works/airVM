@@ -86,6 +86,8 @@ Machine::Validate() const
 		return "Enter between 256 and 131072 MiB of memory.";
 	if (disk < 1 || disk > 2048)
 		return "Enter between 1 and 2048 GiB of disk space.";
+	if (guest == Windows && (memory < 4096 || disk < 64))
+		return "Allocate at least 4096 MiB of memory and 64 GiB of disk space for Windows 11.";
 	if (!iso.empty() && (iso[0] != '/' || iso.find_first_of("\r\n") != string::npos))
 		return "Choose an ISO file.";
 	return {};
@@ -145,6 +147,26 @@ Machine::Load(const string& root, const string& folder)
 		&& version == "airVM1" && Validate().empty();
 }
 
+// UEFI variables belong to the machine, alongside its disk and TPM state.
+// Never replace saved variables on a subsequent boot.
+string
+Machine::PrepareFirmware(const string& root, const string& firmware) const
+{
+	if (guest != Windows)
+		return {};
+	string vars = root + "/" + name + "/vars.fd";
+	if (RegularFile(vars))
+		return {};
+	std::ifstream file(firmware + "/vars.fd", std::ios::binary);
+	if (!file)
+		return "The Windows firmware template is missing. Reinstall airVM.";
+	std::ostringstream bytes;
+	bytes << file.rdbuf();
+	if (!bytes || file.bad())
+		return "Could not read the Windows firmware template.";
+	return WriteNew(vars, bytes.str());
+}
+
 // QEMU parses commas within -drive and -name even with direct argv.
 static string
 Escape(const string& value)
@@ -165,17 +187,26 @@ Machine::Command(const string& root, bool install) const
 	std::vector<string> args = {
 		"/boot/system/lib/airVM/qemu-system-x86_64",
 		"-L", "/boot/system/data/airVM/firmware",
-		"-name", "guest=" + Escape(name), "-machine", "pc",
+		"-name", "guest=" + Escape(name), "-machine", guest == Windows ? "q35" : "pc",
 		"-accel", hardware ? "nvmm" : "tcg",
 		"-cpu", hardware ? "host" : "max", "-smp", "2",
 		"-m", std::to_string(memory), "-display", "sdl,gl=off,show-cursor=on",
-		"-vga", "std", "-device", "qemu-xhci", "-device", "usb-tablet",
+		"-vga", "std", "-global", "VGA.xres=1024", "-global", "VGA.yres=768",
+		"-device", "qemu-xhci", "-device", "usb-tablet",
 		"-netdev", "user,id=net", "-device", "e1000,netdev=net,romfile=",
 		"-serial", "none", "-parallel", "none", "-monitor", "stdio",
-		"-rtc", guest == 4 ? "base=localtime" : "base=utc",
+		"-rtc", guest == Windows ? "base=localtime" : "base=utc",
 		"-drive", "if=ide,index=0,format=qcow2,file=" + dir + "/disk.qcow2",
 		"-boot", install ? "order=c,once=d" : "order=c"
 	};
+	if (guest == Windows) {
+		args.insert(args.end(), {
+			"-drive", "if=pflash,unit=0,format=raw,readonly=on,file=/boot/system/data/airVM/firmware/uefi.fd",
+			"-drive", "if=pflash,unit=1,format=raw,file=" + dir + "/vars.fd",
+			"-tpmdev", "emulator,id=tpm0,path=" + dir,
+			"-device", "tpm-crb,tpmdev=tpm0"
+		});
+	}
 	if (!iso.empty()) {
 		args.insert(args.end(), {"-drive",
 			"if=ide,index=2,media=cdrom,format=raw,readonly=on,file=" + Escape(iso)});
