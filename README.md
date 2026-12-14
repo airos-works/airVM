@@ -44,7 +44,7 @@ press Ctrl+Alt+G to release it.
 | Other | 4096 | 32 | Choose a BIOS-bootable ISO |
 
 Downloads use HTTPS and a pinned SHA-256 digest. airVM decompresses the
-air/OS image after verification. It reuses files at the matching cache path.
+air/OS image after verification. It checks cached images before reusing them.
 If an image is retired or a cached file is damaged, choose a local ISO or
 move the old image out of the library before downloading again.
 
