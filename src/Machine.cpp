@@ -184,10 +184,13 @@ std::vector<string>
 Machine::Command(const string& root, bool install) const
 {
 	const string dir = Escape(root + "/" + name);
+	// Q35 exposes the IDE indices as SATA ports. Its BIOS can read a
+	// kernel from CD via AHCI DMA without a VM exit for each PIO access.
+	// Keep the older controller available for legacy media under Other.
 	std::vector<string> args = {
 		"/boot/system/lib/airVM/qemu-system-x86_64",
 		"-L", "/boot/system/data/airVM/firmware",
-		"-name", "guest=" + Escape(name), "-machine", guest == Windows ? "q35" : "pc",
+		"-name", "guest=" + Escape(name), "-machine", guest == Other ? "pc" : "q35",
 		"-accel", hardware ? "nvmm" : "tcg",
 		"-cpu", hardware ? "host" : "max", "-smp", "2",
 		"-m", std::to_string(memory), "-display", "sdl,gl=off,show-cursor=on",

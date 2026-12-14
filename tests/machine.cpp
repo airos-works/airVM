@@ -35,6 +35,12 @@ int main(int argc, char** argv)
 	};
 	assert(has("nvmm") && has("host") && has("2048") && has("order=c,once=d"));
 	assert(has("guest=Haiku,, Summit"));
+	for (int guest : {AirOS, Haiku, Ubuntu, Fedora, Other}) {
+		loaded.guest = guest;
+		args = loaded.Command(root, true);
+		assert(has(guest == Other ? "pc" : "q35"));
+		assert(!has("-tpmdev"));
+	}
 	assert(has("if=ide,index=2,media=cdrom,format=raw,readonly=on,file=/boot/home/ISO,, \"quoted\".iso"));
 	m.iso.clear();
 	m.hardware = false;

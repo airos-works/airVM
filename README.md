@@ -79,7 +79,8 @@ The Be API window manages a private build of QEMU 10.2.0. It uses the NVMM
 port from [linuxvm](https://github.com/airos-works/linuxvm) and follows
 [airDroid](https://github.com/airos-works/airDroid)'s approach to CPU
 acceleration and growable storage on BFS. SDL provides the graphical console.
-Hardware acceleration requires a working air/OS NVMM driver and virtualization
+Named presets use Q35 with SATA disks and CD drives. **Other** keeps
+legacy IDE for older media. Hardware acceleration requires a working air/OS NVMM driver and virtualization
 enabled on the host. Clear the checkbox for software emulation. There is no
 GPU passthrough, snapshot management, live CD changing or unattended OS setup.
 
