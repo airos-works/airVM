@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Install a pinned Haiku or air/OS image into a new airVM folder on Linux."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import tempfile
+
+# Digests here cover the decompressed, bootable images. fetch-iso verifies
+# the original download (compressed for air/OS) as well.
+PRESETS = {
+    "airos": (0, 4096, 32, "airOS-a1b3d0a.iso",
+              "d0a4ca0d8d1ce8cdb79cd8697885f1aac54a6bc46ffeeb5665ba16a4294f2d47"),
+    "haiku": (1, 2048, 16, "Haiku-beta6.iso",
+              "bb7743474fd175aea511be1799764ba054465285bbdf54c4722ca61d1fb4f5c9"),
+}
+
+
+def checked_image(work, name, expected, local):
+    image = work / name
+    if local:
+        # bfs_shell opens the image read/write. Never pass it the original.
+        shutil.copyfile(local, image)
+    else:
+        subprocess.run([Path(__file__).resolve().with_name("fetch-iso"), image], check=True)
+    digest = hashlib.sha256()
+    with image.open("rb") as f:
+        while block := f.read(4 << 20):
+            digest.update(block)
+    if digest.hexdigest() != expected:
+        raise ValueError(f"Expected the published {name}. SHA-256 verification failed.")
+    return image
+
+
+def bfs(work, shell, image, start, end, commands=None):
+    args = [shell, "--start-offset", str(start), "--end-offset", str(end)]
+    if commands is None:
+        subprocess.run([*args, "--initialize", image, "airVM"], cwd=work, check=True)
+        return
+    result = subprocess.run([*args, image], cwd=work, text=True, errors="replace",
+                            input=commands + "\nsync\nquit\n", stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, check=True)
+    # A failed interactive command does not always affect bfs_shell's exit code.
+    for line in result.stdout.splitlines():
+        if "Error:" in line or "FATAL:" in line or "PANIC:" in line:
+            raise ValueError(line)
+    return result.stdout
+
+
+def install(work, shell, image, size):
+    with image.open("rb") as src:
+        mbr = bytearray(src.read(512))
+        if mbr[510:] != b"\x55\xaa" or mbr[446] != 0x80 or mbr[450] != 0xeb:
+            raise ValueError("Expected an active BFS partition.")
+        sector, count = struct.unpack_from("<II", mbr, 454)
+        start = sector * 512
+        src.seek(start)
+        boot = bytearray(src.read(1024))
+    tree = work / "tree"
+    tree.mkdir()
+    bfs(work, shell, image, start, start + count * 512,
+        "cp -rd /myfs/system :tree\ncp -rd /myfs/home :tree")
+    image.unlink()
+    packages = tree / "system/packages"
+    if not any(packages.glob("haiku-r1*.hpkg")) or not (tree / "home").is_dir():
+        raise ValueError("The installer did not contain a complete system.")
+    # Match Installer's first-boot processing. Leave locale choice to the guest.
+    (tree / "home/Desktop/Installer").unlink(missing_ok=True)
+    (tree / "system/cache/tmp").mkdir(parents=True, exist_ok=True)
+    admin = packages / "administrative"
+    admin.mkdir(exist_ok=True)
+    (admin / "FirstBootProcessingNeeded").write_text("First Boot written by airVM.\n")
+
+    # Preserve the Anyboot BIOS loader and its LBA. Replace the ISO and
+    # EFI layout with one active BFS partition spanning the requested disk.
+    disk = work / "disk.raw"
+    struct.pack_into("<I", mbr, 458, (size - start) // 512)
+    mbr[462:510] = bytes(48)
+    with disk.open("xb") as f:
+        f.write(mbr)
+        f.truncate(size)
+    bfs(work, shell, disk, start, size)
+    output = bfs(work, shell, disk, start, size,
+                 "cp -rd :tree/system /myfs\ncp -rd :tree/home /myfs\n"
+                 "ls /myfs/system/packages/administrative\nls /myfs/system/packages")
+    if "FirstBootProcessingNeeded" not in output or any(
+            p.name not in output for p in packages.glob("*.hpkg")):
+        raise ValueError("Incomplete package copy.")
+    # makebootable writes these two ranges around the BFS superblock.
+    # Use the boot code from this exact guest build.
+    struct.pack_into("<I", boot, 506, sector)
+    with disk.open("r+b") as f:
+        f.seek(start)
+        f.write(boot[:512])
+        f.seek(start + 676)
+        f.write(boot[676:])
+    return disk
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("system", choices=PRESETS)
+    parser.add_argument("destination", type=Path, help="new machine folder")
+    parser.add_argument("--iso", type=Path, help="reuse the exact preset ISO")
+    parser.add_argument("--disk", type=int, help="disk capacity in GiB, from 8 to 256")
+    args = parser.parse_args()
+    guest, memory, disk, filename, digest = PRESETS[args.system]
+    if args.disk is not None:
+        disk = args.disk
+    if not 8 <= disk <= 256:
+        parser.error("Choose a disk size from 8 to 256 GiB.")
+    dest = args.destination.absolute()
+    if dest.name.startswith(".") or dest.name.strip() != dest.name or len(dest.name.encode()) > 100 \
+            or "\n" in dest.name or "\r" in dest.name or os.path.lexists(dest):
+        parser.error("Use an unused, visible machine folder name of at most 100 bytes.")
+    sdk = Path(os.getenv("AIROS_SDK", "/data1/airos/sdk")) / "x86_64/env.sh"
+    tools = subprocess.check_output(["bash", "-ec", 'source "$1"; printf %s "$TOOLS"',
+                                     "airVM", sdk], text=True)
+    shell = Path(tools) / "bfs_shell/bfs_shell"
+    if not os.access(shell, os.X_OK) or not shutil.which("qemu-img"):
+        parser.error("Install the SDK build tools and qemu-img first.")
+    with tempfile.TemporaryDirectory(prefix=".airvm-", dir=dest.parent) as tmp:
+        work = Path(tmp)
+        print("Verifying", filename, flush=True)
+        image = checked_image(work, filename, digest, args.iso)
+        print(f"Installing on a {disk} GiB BFS disk", flush=True)
+        raw = install(work, shell, image, disk << 30)
+        qcow = work / "disk.qcow2"
+        subprocess.run(["qemu-img", "convert", "-f", "raw", "-O", "qcow2", raw, qcow], check=True)
+        subprocess.run(["qemu-img", "check", "-f", "qcow2", qcow], check=True)
+        settings = work / "settings"
+        settings.write_text(f'airVM1 {guest} {memory} {disk} 1 ""\n')
+        dest.mkdir(mode=0o700)
+        qcow.rename(dest / qcow.name)
+        settings.rename(dest / settings.name)
+        print(f"Copy {dest} into ~/airVM/ on air/OS and click Start.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, subprocess.CalledProcessError, ValueError) as error:
+        raise SystemExit(str(error))
