@@ -56,6 +56,31 @@ software TPM 2.0. It does not provision Secure Boot keys. Setup may reject
 the virtual hardware. Installation choices, licenses and accounts stay with
 the user.
 
+## Prepare an installed machine on Linux
+
+On the Linux build workstation, `tools/install-guest` automates air/OS and
+Haiku installation. It uses the x86_64 SDK's `bfs_shell`, Python 3.9 or
+later and `qemu-img`. Run it as a regular user. Use a filesystem with
+sparse files and several GiB of free space for the temporary files.
+
+```sh
+tools/install-guest airos "airOS Summit"
+tools/install-guest haiku "Haiku Summit" --disk 16
+```
+
+Each command downloads and checks the preset image. To reuse an existing
+copy, pass `--iso /path/to/preset.iso`. The helper rejects other builds
+and existing destination names. It creates a new BIOS-bootable BFS disk,
+copies the base system and home directory, requests first-boot package
+processing, and converts the disk to a standalone QCOW2 file. The optional
+development packages on the CD are omitted.
+
+Copy the entire new folder to `~/airVM/` on air/OS while airVM is closed.
+Open airVM, select the machine and click **Start**. The first boot can take
+several minutes. Choose a language and **Try Haiku** or **Try air/OS**.
+The system is already installed on the writable disk. Subsequent boots go
+straight to the desktop.
+
 ## Testing a build
 
 The guest has outbound networking through QEMU user networking. Download a
@@ -90,10 +115,11 @@ port from [linuxvm](https://github.com/airos-works/linuxvm) and follows
 [airDroid](https://github.com/airos-works/airDroid)'s approach to CPU
 acceleration and growable storage on BFS. SDL provides the graphical console.
 The air/OS, Haiku and Linux presets use a PC board with a SATA controller.
-Windows uses Q35 with SATA. **Other** keeps legacy IDE for older media. Hardware acceleration requires a working
-air/OS NVMM driver and virtualization
-enabled on the host. Clear the checkbox for software emulation. There is no
-GPU passthrough, snapshot management, live CD changing or unattended OS setup.
+Windows uses Q35 with SATA.
+**Other** keeps legacy IDE for older media. Hardware acceleration requires
+a working air/OS NVMM driver and virtualization enabled on the host. Clear the checkbox for software emulation. There is no
+GPU passthrough, snapshot management or live CD changing. Installers
+started from the app are interactive.
 
 ## Build on Linux
 
@@ -126,6 +152,8 @@ Run `tests/run.sh` with g++, qemu-img and qemu-io to check settings,
 argument escaping, disk allocation, UEFI persistence and child processes.
 Run `tests/download.sh` for an offline checksum and clean-up test. Run
 `tests/tpm.sh` on air/OS with airVM installed to check separate TPM stores.
+Run `tests/install-guest.sh` for the installer guard checks. Pass a folder
+containing both preset ISOs to also test disk and settings creation.
 On a Linux host with KVM, NASM, xorriso and QEMU installed, `tests/kvm.sh`
 boots a marked disposable disk from CD, writes a boot sector, reboots
 without the CD and checks the disk.
