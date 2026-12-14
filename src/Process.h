@@ -11,7 +11,7 @@ public:
 	bool Active() const { return fPid > 0; }
 	bool Poll(bool& success);
 	bool Send(const char* command);
-	void Cancel();
+	void Cancel(bool force = false);
 
 private:
 	pid_t fPid = -1;

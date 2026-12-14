@@ -28,7 +28,8 @@ persistent home volume before installing a guest.
    from CD** again.
 
 **Shut Down** requests an ACPI shutdown. If the guest ignores it, shut down
-inside the guest. **Power Off…** can lose unwritten work. Stop the guest
+inside the guest. **Power Off…** can lose unwritten work. Use **Force Quit…** only if
+power off fails. Forcing termination can damage the virtual disk. Stop the guest
 before changing settings or quitting airVM. If the console captures input,
 press Ctrl+Alt+G to release it.
 

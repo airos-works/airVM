@@ -80,8 +80,8 @@ Process::Send(const char* command)
 }
 
 void
-Process::Cancel()
+Process::Cancel(bool force)
 {
 	if (Active())
-		kill(-fPid, SIGTERM);
+		kill(-fPid, force ? SIGKILL : SIGTERM);
 }
