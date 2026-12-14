@@ -1,0 +1,37 @@
+#!/bin/bash
+# Only publish complete downloads that match the publisher's checksum.
+set -eu
+umask 077
+dest=$1
+case "${dest##*/}" in
+	airOS-a1b3d0a.iso)
+		url=https://github.com/airos-works/haiku/releases/download/image-x86_64-20261214123412-a1b3d0adfc/airos-x86_64.iso.xz
+		sha=c4a7bd8dac57c85742700d607e68f673af808511355ae268cb3afd428756210e ;;
+	Haiku-beta6.iso)
+		url=https://mirrors.rit.edu/haiku/r1beta6/haiku-r1beta6-x86_64-anyboot.iso
+		sha=bb7743474fd175aea511be1799764ba054465285bbdf54c4722ca61d1fb4f5c9 ;;
+	Ubuntu-24.04.5.1.iso)
+		url=https://releases.ubuntu.com/24.04/ubuntu-24.04.5.1-desktop-amd64.iso
+		sha=4da4a0c9035da8e68a59a838674f403f0a54472c78a83b4fb7f78d03588f85a7 ;;
+	Fedora-44.iso)
+		url=https://download.fedoraproject.org/pub/fedora/linux/releases/44/Workstation/x86_64/iso/Fedora-Workstation-Live-44-1.7.x86_64.iso
+		sha=1620295f6a00c27c3208f0c00b8ece4eab1ec69b9002152d97488bf26a426ddf ;;
+	*) exit 2 ;;
+esac
+if [[ -e $dest ]]; then
+	echo "There is already a file at $dest." >&2
+	exit 1
+fi
+tmp=$(mktemp -d "$dest.XXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+trap 'exit 1' TERM INT
+curl --proto '=https' -fsSL --connect-timeout 20 --speed-time 90 --speed-limit 1024 \
+	--retry 2 -o "$tmp/download" "$url"
+cd "$tmp"
+printf '%s  download\n' "$sha" | sha256sum -c -
+if [[ $url == *.xz ]]; then
+	xz -dc download > image
+else
+	mv download image
+fi
+mv -n image "$dest"
