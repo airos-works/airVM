@@ -59,12 +59,17 @@ the user.
 
 The guest has outbound networking through QEMU user networking. Download a
 build inside the guest, or put it on a data ISO and insert that ISO before
-clicking **Start**. For example, on a development workstation with xorriso
-and the files to test in a directory called Summit-build, run
+clicking **Start**. On the build workstation, use xorriso and the included
+helper to package only the files you select. From the airVM checkout, run
 
 ```sh
-xorriso -as mkisofs -J -R -V Summit -o Summit.iso Summit-build/
+tools/build-iso.sh Summit.iso /path/to/Summit.hpkg
 ```
+
+You can pass several files, including a Linux archive or Windows installer.
+The helper refuses to overwrite an existing image. Use **Choose ISO…** on
+the stopped machine and start it from disk. Copy the files from the CD
+inside the guest.
 
 **Machine → Show Machines in Tracker** opens `~/airVM`. Each machine has
 its own folder with `settings`, `disk.qcow2` and the latest `qemu.log`.
@@ -80,7 +85,8 @@ port from [linuxvm](https://github.com/airos-works/linuxvm) and follows
 [airDroid](https://github.com/airos-works/airDroid)'s approach to CPU
 acceleration and growable storage on BFS. SDL provides the graphical console.
 Named presets use Q35 with SATA disks and CD drives. **Other** keeps
-legacy IDE for older media. Hardware acceleration requires a working air/OS NVMM driver and virtualization
+legacy IDE for older media. Hardware acceleration requires a working
+air/OS NVMM driver and virtualization
 enabled on the host. Clear the checkbox for software emulation. There is no
 GPU passthrough, snapshot management, live CD changing or unattended OS setup.
 
