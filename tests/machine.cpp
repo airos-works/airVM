@@ -79,7 +79,7 @@ int main(int argc, char** argv)
 	getline(ifstream(vars), value);
 	assert(value == "saved");
 	args = m.Command(root, true);
-	assert(has("q35") && has("tpm-crb,tpmdev=tpm0"));
+	assert(has("q35") && has("tpm-tis,tpmdev=tpm0"));
 	assert(!has("ich9-ahci,id=sata"));
 	assert(has("emulator,id=tpm0,path=" + root + "/Windows,, Summit"));
 	assert(has("if=pflash,unit=1,format=raw,file=" + root + "/Windows,, Summit/vars.fd"));
@@ -89,7 +89,7 @@ int main(int argc, char** argv)
 	assert(m.PrepareFirmware(root, "/missing").empty());
 	args = m.Command(root, true);
 	assert(has("nvmm") && has("-bios") && has("/boot/system/data/airVM/firmware/ovmf.bin"));
-	assert(has("tpm-crb,tpmdev=tpm0") && has("order=c,once=d"));
+	assert(has("tpm-tis,tpmdev=tpm0") && has("order=c,once=d"));
 	assert(none_of(args.begin(), args.end(), [](const string& a) {
 		return a.find("if=pflash") != string::npos;
 	}));

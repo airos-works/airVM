@@ -219,9 +219,11 @@ Machine::Command(const string& root, bool install) const
 				"-drive", "if=pflash,unit=1,format=raw,file=" + dir + "/vars.fd"
 			});
 		}
+		// Windows PE accesses CRB_CTRL_CMD_LADDR at 0xfed4005c
+		// with an operation NVMM cannot emulate. Use the TIS interface.
 		args.insert(args.end(), {
 			"-tpmdev", "emulator,id=tpm0,path=" + dir,
-			"-device", "tpm-crb,tpmdev=tpm0"
+			"-device", "tpm-tis,tpmdev=tpm0"
 		});
 	}
 	if (!iso.empty()) {

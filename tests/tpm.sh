@@ -15,8 +15,8 @@ for vm in first second first; do
 		-machine q35 -m 512 -accel tcg -cpu max -serial none -monitor stdio \
 		-drive "if=pflash,unit=0,format=raw,readonly=on,file=$firmware/uefi.fd" \
 		-drive "if=pflash,unit=1,format=raw,file=$PWD/$vm/vars.fd" \
-		-tpmdev "emulator,id=tpm0,path=$PWD/$vm" -device tpm-crb,tpmdev=tpm0 >log
-	grep 'model=tpm-crb' log
+		-tpmdev "emulator,id=tpm0,path=$PWD/$vm" -device tpm-tis,tpmdev=tpm0 >log
+	grep 'model=tpm-tis' log
 	[[ -s $vm/NVChip && ! -e NVChip ]]
 done
 [[ ! first/NVChip -ef second/NVChip ]]
