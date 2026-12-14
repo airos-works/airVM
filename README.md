@@ -117,8 +117,11 @@ port from [linuxvm](https://github.com/airos-works/linuxvm) and follows
 acceleration and growable storage on BFS. SDL provides the graphical console.
 The air/OS, Haiku and Linux presets use a PC board with a SATA controller.
 **Other** keeps legacy IDE for older media. Hardware acceleration requires
-a working air/OS NVMM driver and virtualization enabled on the host. Clear the checkbox for software emulation. There is no
-GPU passthrough, snapshot management or live CD changing. Installers
+a working air/OS NVMM driver and virtualization enabled on the host.
+NVMM can fail to reserve guest RAM even when the free memory counter
+exceeds the requested size. If this happens, lower the memory setting
+or close other applications. Clear the checkbox for software emulation.
+There is no GPU passthrough, snapshot management or live CD changing. Installers
 started from the app are interactive.
 
 ## Build on Linux
