@@ -2,11 +2,13 @@
 # Only publish complete downloads that match the publisher's checksum.
 set -eu
 umask 077
+image_sha=
 dest=$1
 [[ $dest == /* ]] || dest="$PWD/$dest"
 case "${dest##*/}" in
 	airOS-a1b3d0a.iso)
 		url=https://github.com/airos-works/haiku/releases/download/image-x86_64-20261214123412-a1b3d0adfc/airos-x86_64.iso.xz
+		image_sha=d0a4ca0d8d1ce8cdb79cd8697885f1aac54a6bc46ffeeb5665ba16a4294f2d47
 		sha=c4a7bd8dac57c85742700d607e68f673af808511355ae268cb3afd428756210e ;;
 	Haiku-beta6.iso)
 		url=https://mirrors.rit.edu/haiku/r1beta6/haiku-r1beta6-x86_64-anyboot.iso
@@ -19,7 +21,16 @@ case "${dest##*/}" in
 		sha=1620295f6a00c27c3208f0c00b8ece4eab1ec69b9002152d97488bf26a426ddf ;;
 	*) exit 2 ;;
 esac
-if [[ -e $dest ]]; then
+if [[ ${2:-} == --reuse && -f $dest && ! -L $dest ]]; then
+	# air/OS is cached after decompression. Other CDs retain the download digest.
+	result=$(sha256sum < "$dest")
+	if [[ ${result%% *} != "${image_sha:-$sha}" ]]; then
+		echo "The cached ISO failed verification. Move it out of ~/airVM and try again." >&2
+		exit 1
+	fi
+	exit 0
+fi
+if [[ -e $dest || -L $dest ]]; then
 	echo "There is already a file at $dest." >&2
 	exit 1
 fi

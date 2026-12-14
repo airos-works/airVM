@@ -345,8 +345,10 @@ Library::StartJob(const std::vector<string>& args, const string& log)
 		return;
 	}
 	fCanceled = false;
-	Status(!fDownload.empty() ? "Downloading and verifying…" :
-		fHardware->Value() ? "Running with NVMM" : "Running in software");
+	if (fDownload.empty())
+		Status(fHardware->Value() ? "Running with NVMM" : "Running in software");
+	else
+		Status(RegularFile(fDownload) ? "Verifying cached ISO…" : "Downloading and verifying…");
 	Refresh();
 }
 
@@ -405,15 +407,9 @@ Library::Download(bool boot)
 		return;
 	fBootAfterDownload = boot;
 	string path = fRoot + "/" + guests[index].image;
-	if (RegularFile(path)) {
-		SetISO(path);
-		Status("Using downloaded CD");
-		if (boot)
-			Boot(true);
-		return;
-	}
 	fDownload = path;
-	StartJob({"/bin/bash", "/boot/system/data/airVM/fetch-iso", path}, fRoot + "/download.log");
+	StartJob({"/bin/bash", "/boot/system/data/airVM/fetch-iso", path, "--reuse"},
+		fRoot + "/download.log");
 }
 
 void
