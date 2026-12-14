@@ -3,6 +3,8 @@
 #include <string>
 #include <vector>
 
+enum System { AirOS, Haiku, Ubuntu, Fedora, Other };
+
 struct Guest {
 	const char* name;
 	int memory;
@@ -13,9 +15,8 @@ struct Guest {
 inline constexpr Guest guests[] = {
 	{"air/OS", 4096, 32, "airOS-a1b3d0a.iso"},
 	{"Haiku", 2048, 16, "Haiku-beta6.iso"},
-	{"Ubuntu", 6144, 48, "Ubuntu-24.04.5.1.iso"},
-	{"Fedora", 6144, 48, "Fedora-44.iso"},
-	{"Windows", 8192, 80, nullptr},
+	{"Ubuntu", 4096, 48, "Ubuntu-24.04.5.1.iso"},
+	{"Fedora", 4096, 48, "Fedora-44.iso"},
 	{"Other", 4096, 32, nullptr},
 };
 

@@ -11,6 +11,9 @@ mkdir -p "$stage"/{apps,lib/airVM,data/airVM/firmware,data/deskbar/menu/Applicat
 "$TOOLS/resattr/resattr" -O -o "$stage/apps/airVM" build/airVM.rsrc
 cp build/engine/qemu-system-x86_64 "$stage/lib/airVM/"
 cp build/engine/firmware/{bios-256k.bin,vgabios-stdvga.bin,kvmvapic.bin} "$stage/data/airVM/firmware/"
+mkdir -p "$stage/documentation/packages/airvm"
+cp build/engine/qemu-*/{COPYING,COPYING.LIB,LICENSE} "$stage/documentation/packages/airvm/"
+cp README.md "$stage/documentation/packages/airvm/"
 cp tools/fetch-iso "$stage/data/airVM/"
 ln -s ../../../../apps/airVM "$stage/data/deskbar/menu/Applications/airVM"
 cp resources/PackageInfo "$stage/.PackageInfo"

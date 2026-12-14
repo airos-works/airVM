@@ -28,14 +28,14 @@ private:
 	void Refresh();
 	bool Save();
 	void Boot(bool install);
-	void Download();
+	void Download(bool boot);
 	void Poll();
 	void Status(const std::string& text);
 	void Error(const std::string& text);
 	void StartJob(const std::vector<std::string>& args, const std::string& log);
 
 	std::string fRoot, fSettings, fISO, fLog, fDownload;
-	bool fNew = true, fCanceled = false;
+	bool fNew = true, fCanceled = false, fBootAfterDownload = false;
 	Process fJob;
 	BMessageRunner* fTimer = nullptr;
 	BFilePanel* fPanel = nullptr;
@@ -46,5 +46,5 @@ private:
 	BCheckBox* fHardware;
 	BButton *fAdd, *fChoose, *fEject, *fFetch, *fSave, *fBoot, *fStart;
 	BMenuItem *fNewItem, *fSaveItem, *fBootItem, *fStartItem, *fShutdownItem,
-		*fPowerItem, *fChooseItem, *fEjectItem, *fFetchItem;
+		*fInstallItem, *fPowerItem, *fChooseItem, *fEjectItem, *fFetchItem;
 };

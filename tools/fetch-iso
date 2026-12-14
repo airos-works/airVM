@@ -3,6 +3,7 @@
 set -eu
 umask 077
 dest=$1
+[[ $dest == /* ]] || dest="$PWD/$dest"
 case "${dest##*/}" in
 	airOS-a1b3d0a.iso)
 		url=https://github.com/airos-works/haiku/releases/download/image-x86_64-20261214123412-a1b3d0adfc/airos-x86_64.iso.xz
@@ -25,9 +26,11 @@ fi
 tmp=$(mktemp -d "$dest.XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 trap 'exit 1' TERM INT
+echo "$tmp"
 curl --proto '=https' -fsSL --connect-timeout 20 --speed-time 90 --speed-limit 1024 \
 	--retry 2 -o "$tmp/download" "$url"
 cd "$tmp"
+: > verifying
 printf '%s  download\n' "$sha" | sha256sum -c -
 if [[ $url == *.xz ]]; then
 	xz -dc download > image
@@ -35,3 +38,4 @@ else
 	mv download image
 fi
 mv -n image "$dest"
+[[ ! -e image ]] || { echo "The destination already exists." >&2; exit 1; }

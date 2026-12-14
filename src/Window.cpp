@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <sys/stat.h>
 #include <unistd.h>
 
 using std::string;
@@ -35,7 +36,7 @@ enum {
 	kNew = 'newM', kSelect = 'selM', kGuest = 'osVM', kSave = 'save',
 	kChoose = 'pick', kEject = 'ejct', kFetch = 'load', kBoot = 'boot',
 	kStart = 'strt', kShutdown = 'shut', kOff = 'offM', kPoll = 'poll',
-	kInvoke = 'invk', kOpen = 'open'
+	kInstall = 'inst', kInvoke = 'invk', kOpen = 'open'
 };
 
 static BStringView*
@@ -77,6 +78,7 @@ Library::Library(const string& root, const string& settings)
 	menu->AddSeparatorItem();
 	fStartItem = Action(menu, "Start", kStart, 'R');
 	fBootItem = Action(menu, "Boot from CD", kBoot, 'B');
+	fInstallItem = Action(menu, "Download and Boot", kInstall);
 	fShutdownItem = Action(menu, "Shut Down", kShutdown);
 	fPowerItem = Action(menu, "Power Off…", kOff);
 	menu->AddSeparatorItem();
@@ -91,7 +93,7 @@ Library::Library(const string& root, const string& settings)
 	fList->SetSelectionMessage(new BMessage(kSelect));
 	fList->SetInvocationMessage(new BMessage(kInvoke));
 	auto scroll = new BScrollView("library", fList, 0, false, true);
-	scroll->SetExplicitMinSize(BSize(ceilf(be_plain_font->StringWidth("Summit • Windows 10    ")),
+	scroll->SetExplicitMinSize(BSize(ceilf(be_plain_font->StringWidth("Summit • Ubuntu 24.04  ")),
 		10 * be_plain_font->Size()));
 	fAdd = Button("New", kNew);
 	fTitle = Label("New machine", true);
@@ -271,8 +273,9 @@ Library::Refresh()
 	Update(fSave, fSaveItem, fNew ? "Create" : "Save", idle);
 	Update(fChoose, fChooseItem, "Choose ISO…", idle);
 	Update(fEject, fEjectItem, "Eject", idle && !fISO.empty());
-	Update(fFetch, fFetchItem, downloading ? "Cancel" :
-		guest == 4 ? "Get Windows…" : "Download ISO", downloading || (idle && guest != 5));
+	Update(fFetch, fFetchItem, downloading ? "Cancel" : "Download ISO",
+		downloading || (idle && guest != Other));
+	fInstallItem->SetEnabled(idle && fNew && guest >= 0 && guests[guest].image);
 	fBootItem->SetEnabled(idle && !fISO.empty());
 	fStartItem->SetEnabled(idle && !fNew);
 	fBoot->SetLabel(running ? "Power Off…" : "Boot from CD");
@@ -322,14 +325,23 @@ Library::Save()
 void
 Library::StartJob(const std::vector<string>& args, const string& log)
 {
+	fTimer = new BMessageRunner(BMessenger(this), BMessage(kPoll), 400000);
+	if (fTimer->InitCheck() != B_OK) {
+		delete fTimer;
+		fTimer = nullptr;
+		fDownload.clear();
+		Error("Could not monitor the task. Try again.");
+		return;
+	}
 	fLog = log;
 	string error = fJob.Start(args, log);
 	if (!error.empty()) {
+		delete fTimer;
+		fTimer = nullptr;
 		fDownload.clear();
 		Error("Could not start " + args.front() + ".\n" + error);
 		return;
 	}
-	fTimer = new BMessageRunner(BMessenger(this), BMessage(kPoll), 400000);
 	fCanceled = false;
 	Status(!fDownload.empty() ? "Downloading and verifying…" :
 		fHardware->Value() ? "Running with NVMM" : "Running in software");
@@ -356,26 +368,34 @@ Library::Boot(bool install)
 		Error("Could not reload machine settings.");
 		return;
 	}
+	system_info info;
+	if (m.hardware && get_system_info(&info) == B_OK) {
+		uint64 available = (info.max_pages - info.used_pages + info.cached_pages)
+			* B_PAGE_SIZE / 1048576;
+		if (uint64(m.memory) > available) {
+			Error("There is not enough free memory to start this machine. "
+				"Lower its memory setting or close other applications.");
+			return;
+		}
+	}
 	StartJob(m.Command(fRoot, install), fRoot + "/" + m.name + "/qemu.log");
 }
 
 void
-Library::Download()
+Library::Download(bool boot)
 {
 	int index = fSystem->Menu()->IndexOf(fSystem->Menu()->FindMarked());
-	if (index == 4) {
-		const char* url = "https://www.microsoft.com/software-download/windows10ISO";
-		if (be_roster->Launch("application/x-vnd.Be-url.https", 1,
-				const_cast<char**>(&url)) < B_OK)
-			Error(string("Open this address in a browser and choose a Windows ISO.\n") + url);
-		return;
-	}
 	if (index < 0 || !guests[index].image)
 		return;
+	if (boot && (!fNew || !Save()))
+		return;
+	fBootAfterDownload = boot;
 	string path = fRoot + "/" + guests[index].image;
 	if (RegularFile(path)) {
 		SetISO(path);
 		Status("Using downloaded CD");
+		if (boot)
+			Boot(true);
 		return;
 	}
 	fDownload = path;
@@ -386,8 +406,23 @@ void
 Library::Poll()
 {
 	bool success;
-	if (!fJob.Poll(success))
+	if (!fJob.Poll(success)) {
+		if (!fDownload.empty() && !fCanceled) {
+			std::ifstream log(fLog);
+			string temp;
+			std::getline(log, temp);
+			struct stat info;
+			if (temp.find(fDownload + ".") == 0) {
+				if (stat((temp + "/image").c_str(), &info) == 0)
+					Status("Extracting CD image…");
+				else if (stat((temp + "/verifying").c_str(), &info) == 0)
+					Status("Verifying download…");
+				else if (stat((temp + "/download").c_str(), &info) == 0)
+					Status("Downloaded " + std::to_string(info.st_size / 1048576) + " MiB");
+			}
+		}
 		return;
+	}
 	delete fTimer;
 	fTimer = nullptr;
 	string path;
@@ -405,6 +440,8 @@ Library::Poll()
 	} else if (!path.empty()) {
 		SetISO(path);
 		Status("CD ready");
+		if (fBootAfterDownload)
+			Boot(true);
 	} else
 		Status("Stopped");
 	Refresh();
@@ -449,7 +486,7 @@ Library::MessageReceived(BMessage* message)
 					fJob.Cancel();
 				}
 				return;
-			case kNew: case kChoose: case kSave: case kEject: case kGuest:
+			case kInstall: case kNew: case kChoose: case kSave: case kEject: case kGuest:
 			case B_REFS_RECEIVED: case kInvoke:
 				return;
 		}
@@ -503,8 +540,8 @@ Library::MessageReceived(BMessage* message)
 		case kEject:
 			SetISO("");
 			break;
-		case kFetch:
-			Download();
+		case kInstall: case kFetch:
+			Download(message->what == kInstall);
 			break;
 		case kBoot:
 			Boot(true);

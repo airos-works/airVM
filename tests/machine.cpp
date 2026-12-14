@@ -35,6 +35,15 @@ int main(int argc, char** argv)
 	};
 	assert(has("nvmm") && has("host") && has("2048") && has("order=c,once=d"));
 	assert(has("guest=Haiku,, Summit"));
+	for (int guest : {AirOS, Haiku, Ubuntu, Fedora, Other}) {
+		loaded.guest = guest;
+		args = loaded.Command(root, true);
+		assert(has("pc"));
+		assert(has("ich9-ahci,id=sata") == (guest != Other));
+		assert(has("ide-hd,bus=sata.0,drive=hd") == (guest != Other));
+		assert(has("ide-cd,bus=sata.2,drive=cd") == (guest != Other));
+		assert(!has("-tpmdev"));
+	}
 	assert(has("if=ide,index=2,media=cdrom,format=raw,readonly=on,file=/boot/home/ISO,, \"quoted\".iso"));
 	m.iso.clear();
 	m.hardware = false;
@@ -47,6 +56,11 @@ int main(int argc, char** argv)
 	m.name = "Large disk";
 	m.disk = 2048;
 	assert(m.Save(root, true).empty());
+	m.guest = Other;
+	assert(m.Save(root, false).empty());
+	assert(loaded.Load(root, m.name) && loaded.guest == Other);
+	ofstream(root + "/" + m.name + "/settings") << "airVM1 4 4096 80 1 \"\"";
+	assert(!loaded.Load(root, m.name));
 	Process job;
 	assert(job.Start({"/bin/cat"}, root + "/log").empty());
 	assert(job.Send("quit\n"));

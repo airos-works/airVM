@@ -114,7 +114,8 @@ Machine::Save(const string& root, bool create) const
 	}
 
 	std::ostringstream config;
-	config << "airVM1 " << guest << ' ' << memory << ' ' << disk << ' '
+	// Format 1 reserves ID 4 for Windows and stores Other as ID 5.
+	config << "airVM1 " << (guest == Other ? 5 : guest) << ' ' << memory << ' ' << disk << ' '
 		<< hardware << ' ' << std::quoted(iso) << '\n';
 	const string path = dir + "/settings";
 	const string temp = path + "." + std::to_string(getpid());
@@ -141,8 +142,12 @@ Machine::Load(const string& root, const string& folder)
 		return false;
 	std::ifstream file(dir + "/settings");
 	string version;
-	return (file >> version >> guest >> memory >> disk >> hardware >> std::quoted(iso))
-		&& version == "airVM1" && Validate().empty();
+	if (!(file >> version >> guest >> memory >> disk >> hardware >> std::quoted(iso))
+		|| version != "airVM1" || guest == 4)
+		return false;
+	if (guest == 5)
+		guest = Other;
+	return Validate().empty();
 }
 
 // QEMU parses commas within -drive and -name even with direct argv.
@@ -162,6 +167,9 @@ std::vector<string>
 Machine::Command(const string& root, bool install) const
 {
 	const string dir = Escape(root + "/" + name);
+	// SeaBIOS text mode can stay black on Q35 under NVMM. Add AHCI
+	// to the PC board for DMA transfers from large installer CDs.
+	const bool addSata = guest != Other;
 	std::vector<string> args = {
 		"/boot/system/lib/airVM/qemu-system-x86_64",
 		"-L", "/boot/system/data/airVM/firmware",
@@ -169,16 +177,25 @@ Machine::Command(const string& root, bool install) const
 		"-accel", hardware ? "nvmm" : "tcg",
 		"-cpu", hardware ? "host" : "max", "-smp", "2",
 		"-m", std::to_string(memory), "-display", "sdl,gl=off,show-cursor=on",
-		"-vga", "std", "-device", "qemu-xhci", "-device", "usb-tablet",
+		"-vga", "std", "-global", "VGA.xres=1024", "-global", "VGA.yres=768",
+		"-device", "qemu-xhci", "-device", "usb-tablet",
 		"-netdev", "user,id=net", "-device", "e1000,netdev=net,romfile=",
 		"-serial", "none", "-parallel", "none", "-monitor", "stdio",
-		"-rtc", guest == 4 ? "base=localtime" : "base=utc",
-		"-drive", "if=ide,index=0,format=qcow2,file=" + dir + "/disk.qcow2",
+		"-rtc", "base=utc",
 		"-boot", install ? "order=c,once=d" : "order=c"
 	};
+	if (addSata)
+		args.insert(args.end(), {"-device", "ich9-ahci,id=sata"});
+	const string diskPort = addSata ? "if=none,id=hd" : "if=ide,index=0";
+	args.insert(args.end(), {"-drive", diskPort + ",format=qcow2,file=" + dir + "/disk.qcow2"});
+	if (addSata)
+		args.insert(args.end(), {"-device", "ide-hd,bus=sata.0,drive=hd"});
 	if (!iso.empty()) {
+		const string cdPort = addSata ? "if=none,id=cd" : "if=ide,index=2";
 		args.insert(args.end(), {"-drive",
-			"if=ide,index=2,media=cdrom,format=raw,readonly=on,file=" + Escape(iso)});
+			cdPort + ",media=cdrom,format=raw,readonly=on,file=" + Escape(iso)});
+		if (addSata)
+			args.insert(args.end(), {"-device", "ide-cd,bus=sata.2,drive=cd"});
 	}
 	return args;
 }
