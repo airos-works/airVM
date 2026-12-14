@@ -13,18 +13,27 @@ stop() {
 	fi
 }
 trap 'stop; rm -rf -- "$dir"' EXIT
-for machine in pc q35; do
+for board in pc q35 pc-ahci; do
+	machine=${board%-ahci}
+	disk=(-drive "if=ide,index=0,format=qcow2,file=Boot test/disk.qcow2")
+	cdrom=(-drive if=ide,index=2,media=cdrom,format=raw,readonly=on,file=Boot.iso)
+	if [[ $board == pc-ahci ]]; then
+		disk=(-device ich9-ahci,id=sata -drive "if=none,id=hd,format=qcow2,file=Boot test/disk.qcow2"
+			-device ide-hd,bus=sata.0,drive=hd)
+		cdrom=(-drive if=none,id=cd,media=cdrom,format=raw,readonly=on,file=Boot.iso
+			-device ide-cd,bus=sata.2,drive=cd)
+	fi
 	for mode in cd disk; do
 		media=()
 		expect='booted from the virtual hard disk'
 		if [[ $mode == cd ]]; then
-			media=(-drive if=ide,index=2,media=cdrom,format=raw,readonly=on,file=Boot.iso -boot order=c,once=d)
+			media=("${cdrom[@]}" -boot order=c,once=d)
 			expect='installed from CD'
 		fi
 		rm -f "$mode.txt"
 		qemu-system-x86_64 -machine "$machine" -accel kvm -cpu host -smp 2 -m 512 -display none \
 			-monitor none -debugcon "file:$mode.txt" -serial none -parallel none \
-			-drive "if=ide,index=0,format=qcow2,file=Boot test/disk.qcow2" "${media[@]}" &
+			"${disk[@]}" "${media[@]}" &
 		pid=$!
 		for ((i=0; i<450; i++)); do
 			kill -0 "$pid" || break

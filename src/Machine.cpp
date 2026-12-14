@@ -184,13 +184,14 @@ std::vector<string>
 Machine::Command(const string& root, bool install) const
 {
 	const string dir = Escape(root + "/" + name);
-	// Q35 exposes the IDE indices as SATA ports. Its BIOS can read a
-	// kernel from CD via AHCI DMA without a VM exit for each PIO access.
-	// Keep the older controller available for legacy media under Other.
+	// SeaBIOS text mode can stay black on Q35 under NVMM. Add AHCI
+	// to the PC board for DMA transfers from large installer CDs.
+	// Windows uses Q35's built-in SATA ports with UEFI. Other keeps IDE.
+	const bool addSata = guest != Windows && guest != Other;
 	std::vector<string> args = {
 		"/boot/system/lib/airVM/qemu-system-x86_64",
 		"-L", "/boot/system/data/airVM/firmware",
-		"-name", "guest=" + Escape(name), "-machine", guest == Other ? "pc" : "q35",
+		"-name", "guest=" + Escape(name), "-machine", guest == Windows ? "q35" : "pc",
 		"-accel", hardware ? "nvmm" : "tcg",
 		"-cpu", hardware ? "host" : "max", "-smp", "2",
 		"-m", std::to_string(memory), "-display", "sdl,gl=off,show-cursor=on",
@@ -199,9 +200,14 @@ Machine::Command(const string& root, bool install) const
 		"-netdev", "user,id=net", "-device", "e1000,netdev=net,romfile=",
 		"-serial", "none", "-parallel", "none", "-monitor", "stdio",
 		"-rtc", guest == Windows ? "base=localtime" : "base=utc",
-		"-drive", "if=ide,index=0,format=qcow2,file=" + dir + "/disk.qcow2",
 		"-boot", install ? "order=c,once=d" : "order=c"
 	};
+	if (addSata)
+		args.insert(args.end(), {"-device", "ich9-ahci,id=sata"});
+	const string diskPort = addSata ? "if=none,id=hd" : "if=ide,index=0";
+	args.insert(args.end(), {"-drive", diskPort + ",format=qcow2,file=" + dir + "/disk.qcow2"});
+	if (addSata)
+		args.insert(args.end(), {"-device", "ide-hd,bus=sata.0,drive=hd"});
 	if (guest == Windows) {
 		args.insert(args.end(), {
 			"-drive", "if=pflash,unit=0,format=raw,readonly=on,file=/boot/system/data/airVM/firmware/uefi.fd",
@@ -211,8 +217,11 @@ Machine::Command(const string& root, bool install) const
 		});
 	}
 	if (!iso.empty()) {
+		const string cdPort = addSata ? "if=none,id=cd" : "if=ide,index=2";
 		args.insert(args.end(), {"-drive",
-			"if=ide,index=2,media=cdrom,format=raw,readonly=on,file=" + Escape(iso)});
+			cdPort + ",media=cdrom,format=raw,readonly=on,file=" + Escape(iso)});
+		if (addSata)
+			args.insert(args.end(), {"-device", "ide-cd,bus=sata.2,drive=cd"});
 	}
 	return args;
 }

@@ -38,7 +38,10 @@ int main(int argc, char** argv)
 	for (int guest : {AirOS, Haiku, Ubuntu, Fedora, Other}) {
 		loaded.guest = guest;
 		args = loaded.Command(root, true);
-		assert(has(guest == Other ? "pc" : "q35"));
+		assert(has("pc"));
+		assert(has("ich9-ahci,id=sata") == (guest != Other));
+		assert(has("ide-hd,bus=sata.0,drive=hd") == (guest != Other));
+		assert(has("ide-cd,bus=sata.2,drive=cd") == (guest != Other));
 		assert(!has("-tpmdev"));
 	}
 	assert(has("if=ide,index=2,media=cdrom,format=raw,readonly=on,file=/boot/home/ISO,, \"quoted\".iso"));
@@ -77,6 +80,7 @@ int main(int argc, char** argv)
 	assert(value == "saved");
 	args = m.Command(root, true);
 	assert(has("q35") && has("tpm-crb,tpmdev=tpm0"));
+	assert(!has("ich9-ahci,id=sata"));
 	assert(has("emulator,id=tpm0,path=" + root + "/Windows,, Summit"));
 	assert(has("if=pflash,unit=1,format=raw,file=" + root + "/Windows,, Summit/vars.fd"));
 	assert(has("order=c,once=d") && has("base=localtime"));

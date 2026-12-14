@@ -22,13 +22,15 @@ for mode in cd disk; do
 	media=()
 	expect='booted from the virtual hard disk'
 	if [[ $mode == cd ]]; then
-		media=(-drive if=ide,index=2,media=cdrom,format=raw,readonly=on,file=Boot.iso -boot order=c,once=d)
+		media=(-drive if=none,id=cd,media=cdrom,format=raw,readonly=on,file=Boot.iso
+			-device ide-cd,bus=sata.2,drive=cd -boot order=c,once=d)
 		expect='installed from CD'
 	fi
-	"$engine" -L "$firmware" -machine q35 -accel nvmm -cpu host -smp 2 -m 512 \
+	"$engine" -L "$firmware" -machine pc -accel nvmm -cpu host -smp 2 -m 512 \
 		-display none -vga std -monitor none -debugcon "file:$mode.txt" \
 		-serial none -parallel none -net none \
-		-drive if=ide,index=0,format=qcow2,file=test.qcow2 "${media[@]}" &
+		-device ich9-ahci,id=sata -drive if=none,id=hd,format=qcow2,file=test.qcow2 \
+		-device ide-hd,bus=sata.0,drive=hd "${media[@]}" &
 	pid=$!
 	for ((i=0; i<300; i++)); do
 		kill -0 "$pid" || break
