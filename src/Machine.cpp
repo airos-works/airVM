@@ -74,6 +74,20 @@ BlankDisk(int gib)
 	return data;
 }
 
+// Older Ubuntu settings have no firmware field. Upgrade only untouched
+// airVM disks. Installed images (including tools/install-guest) need BIOS.
+static bool
+IsBlankDisk(const string& path, int gib)
+{
+	struct stat info;
+	if (lstat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode)
+		|| info.st_size != 4 * 65536)
+		return false;
+	string data(info.st_size, '\0');
+	std::ifstream file(path, std::ios::binary);
+	return file.read(data.data(), data.size()) && data == BlankDisk(gib);
+}
+
 string
 Machine::Validate() const
 {
@@ -99,6 +113,7 @@ Machine::Save(const string& root, bool create) const
 		return error;
 	const string dir = root + "/" + name;
 	const string diskPath = dir + "/disk.qcow2";
+	bool useUEFI = guest == Ubuntu;
 	if (create) {
 		if (mkdir(dir.c_str(), 0700) != 0)
 			return errno == EEXIST ? "That name is already in use." : strerror(errno);
@@ -111,12 +126,13 @@ Machine::Save(const string& root, bool create) const
 		Machine saved;
 		if (!saved.Load(root, name) || saved.disk != disk || !RegularFile(diskPath))
 			return "Check the original machine folder and disk.";
+		useUEFI = guest == Ubuntu && (saved.uefi || IsBlankDisk(diskPath, disk));
 	}
 
 	std::ostringstream config;
 	// Format 1 reserves ID 4 for Windows and stores Other as ID 5.
 	config << "airVM1 " << (guest == Other ? 5 : guest) << ' ' << memory << ' ' << disk << ' '
-		<< hardware << ' ' << std::quoted(iso) << '\n';
+		<< hardware << ' ' << std::quoted(iso) << (useUEFI ? " uefi" : "") << '\n';
 	const string path = dir + "/settings";
 	const string temp = path + "." + std::to_string(getpid());
 	error = WriteNew(temp, config.str());
@@ -147,6 +163,8 @@ Machine::Load(const string& root, const string& folder)
 		return false;
 	if (guest == 5)
 		guest = Other;
+	string firmware;
+	uefi = guest == Ubuntu && (file >> firmware) && firmware == "uefi";
 	return Validate().empty();
 }
 
@@ -169,11 +187,14 @@ Machine::Command(const string& root, bool install) const
 	const string dir = Escape(root + "/" + name);
 	// SeaBIOS text mode can stay black on Q35 under NVMM. Add AHCI
 	// to the PC board for DMA transfers from large installer CDs.
-	const bool addSata = guest != Other;
+	// GRUB on the Ubuntu installer can stall in BIOS real mode under
+	// NVMM. Q35 has built-in SATA and boots the same disc through EDK II.
+	const bool q35 = guest == Ubuntu && uefi;
+	const bool addSata = guest != Other && !q35;
 	std::vector<string> args = {
 		"/boot/system/lib/airVM/qemu-system-x86_64",
 		"-L", "/boot/system/data/airVM/firmware",
-		"-name", "guest=" + Escape(name), "-machine", "pc",
+		"-name", "guest=" + Escape(name), "-machine", q35 ? "q35" : "pc",
 		"-accel", hardware ? "nvmm" : "tcg",
 		"-cpu", hardware ? "host" : "max", "-smp", "2",
 		"-m", std::to_string(memory), "-display", "sdl,gl=off,show-cursor=on",
@@ -184,18 +205,22 @@ Machine::Command(const string& root, bool install) const
 		"-rtc", "base=utc",
 		"-boot", install ? "order=c,once=d" : "order=c"
 	};
+	if (q35)
+		args.insert(args.end(), {"-bios", "/boot/system/data/airVM/firmware/ovmf.bin"});
 	if (addSata)
 		args.insert(args.end(), {"-device", "ich9-ahci,id=sata"});
-	const string diskPort = addSata ? "if=none,id=hd" : "if=ide,index=0";
+	const bool sata = addSata || q35;
+	const string bus = q35 ? "ide." : "sata.";
+	const string diskPort = sata ? "if=none,id=hd" : "if=ide,index=0";
 	args.insert(args.end(), {"-drive", diskPort + ",format=qcow2,file=" + dir + "/disk.qcow2"});
-	if (addSata)
-		args.insert(args.end(), {"-device", "ide-hd,bus=sata.0,drive=hd"});
+	if (sata)
+		args.insert(args.end(), {"-device", "ide-hd,bus=" + bus + "0,drive=hd"});
 	if (!iso.empty()) {
-		const string cdPort = addSata ? "if=none,id=cd" : "if=ide,index=2";
+		const string cdPort = sata ? "if=none,id=cd" : "if=ide,index=2";
 		args.insert(args.end(), {"-drive",
 			cdPort + ",media=cdrom,format=raw,readonly=on,file=" + Escape(iso)});
-		if (addSata)
-			args.insert(args.end(), {"-device", "ide-cd,bus=sata.2,drive=cd"});
+		if (sata)
+			args.insert(args.end(), {"-device", "ide-cd,bus=" + bus + "2,drive=cd"});
 	}
 	return args;
 }

@@ -48,6 +48,13 @@ air/OS image after verification. It checks cached images before reusing them.
 If an image is retired or a cached file is damaged, choose a local ISO or
 move the old image out of the library before downloading again.
 
+New Ubuntu machines use UEFI. If an earlier build stalled at **Booting
+from DVD/CD**, select the same machine and click **Boot from CD** again.
+airVM switches to UEFI when the disk still matches a fresh airVM disk.
+It keeps BIOS for existing installations and for disks prepared by
+`tools/install-guest`. If GNOME shows a blank installer preview in the
+Activities overview, press Escape inside the guest to open the installer.
+
 The [v1 branch](https://github.com/airos-works/airVM/tree/v1) includes
 an experimental Windows 11 preset with UEFI and TPM 2.0. Machines created
 with that preset are hidden in this build.
@@ -115,7 +122,9 @@ The Be API window manages a private build of QEMU 10.2.0. It uses the NVMM
 port from [linuxvm](https://github.com/airos-works/linuxvm) and follows
 [airDroid](https://github.com/airos-works/airDroid)'s approach to CPU
 acceleration and growable storage on BFS. SDL provides the graphical console.
-The air/OS, Haiku and Linux presets use a PC board with a SATA controller.
+Ubuntu UEFI machines use Q35 with built-in SATA. EDK II boots as a ROM,
+so changes to firmware variables last only until power off. The other
+presets use a PC board with an added SATA controller, except for **Other**.
 **Other** keeps legacy IDE for older media. Hardware acceleration requires
 a working air/OS NVMM driver and virtualization enabled on the host.
 NVMM can fail to reserve guest RAM even when the free memory counter
@@ -145,8 +154,10 @@ tools/package.sh
 
 The output goes to `artifacts/`. Engine sources and staged dependencies
 stay in `build/`. The engine script patches a private copy of the linuxvm
-build, stages SDL and Pixman and includes SeaBIOS firmware. Use a clean build directory after changing
-SDKs or engine configuration.
+build, stages Pixman and includes SeaBIOS and EDK II firmware. It links
+SDL 2.32.10 statically with a Haiku framebuffer fix so guest mode changes
+can safely resize the console. Use a clean engine directory after changing
+SDKs or engine configuration, including when upgrading from 0.1.0-1.
 
 ## Verification
 
@@ -164,7 +175,8 @@ without the CD and checks the disk.
 For the native round trip, run `tests/media.sh` and transfer the directory
 it prints to air/OS. Run `tests/native.sh /path/to/that/directory` there.
 The script runs the installed engine under NVMM and checks both boot
-messages using a disposable copy of the disk.
+messages using a disposable copy of the disk. Add `--display` to exercise
+the SDL software renderer while the CD switches between VESA modes.
 
 For the GUI test, copy `Boot.iso` and the `Boot test` folder into a fresh
 test user's `~/airVM/`.

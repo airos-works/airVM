@@ -3,7 +3,9 @@
 These checks used the native x86_64 airVM window on air/OS running inside
 a Linux KVM virtual machine. The guest accelerator in the table is the one
 used by airVM. Nested virtualization can make the first boot and browser
-startup take several minutes. We have no timings for a physical air/OS host.
+startup take several minutes. On a physical AMD air/OS host the Ubuntu Desktop 24.04.5.1 installer
+also reached language selection under NVMM using Q35, EDK II, 4096 MiB
+and a fresh 48 GiB disk. This check stopped before writing to the disk.
 
 | Guest | Accelerator | Result |
 | --- | --- | --- |

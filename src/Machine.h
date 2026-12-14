@@ -27,6 +27,7 @@ struct Machine {
 	int disk = 32;
 	bool hardware = true;
 	std::string iso;
+	bool uefi = false;
 
 	std::string Validate() const;
 	std::string Save(const std::string& root, bool create) const;

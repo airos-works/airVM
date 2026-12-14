@@ -1,5 +1,5 @@
 name airvm
-version 0.1.0-1
+version 0.1.0-2
 architecture x86_64
 summary "Virtual machines for air/OS"
 description "Create x86_64 machines with growable disks, mount installer CDs and run graphical guests with QEMU and NVMM."
@@ -9,6 +9,8 @@ copyrights {
 	"2026 airVM contributors"
 	"Fabrice Bellard and the QEMU contributors"
 	"The SeaBIOS developers"
+	"The EDK II contributors"
+	"Sam Lantinga and SDL contributors"
 }
 licenses {
 	"GNU GPL v2"
@@ -23,9 +25,9 @@ requires {
 	haiku >= r1~beta6
 	lib:libstdc++
 	lib:libgcc_s
+	lib:libiconv
 	lib:libglib_2.0
 	lib:libpixman_1
-	lib:libsdl2_2.0
 	lib:libslirp
 	lib:libz
 	cmd:curl

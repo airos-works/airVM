@@ -61,6 +61,43 @@ int main(int argc, char** argv)
 	assert(loaded.Load(root, m.name) && loaded.guest == Other);
 	ofstream(root + "/" + m.name + "/settings") << "airVM1 4 4096 80 1 \"\"";
 	assert(!loaded.Load(root, m.name));
+	// A newly created Ubuntu machine must keep its firmware across eject,
+	// disk writes and acceleration changes. The UI saves a fresh object.
+	Machine ubuntu;
+	ubuntu.name = "Ubuntu";
+	ubuntu.guest = Ubuntu;
+	ubuntu.disk = 48;
+	ubuntu.iso = "/boot/home/Ubuntu.iso";
+	assert(ubuntu.Save(root, true).empty());
+	assert(loaded.Load(root, ubuntu.name));
+	args = loaded.Command(root, true);
+	assert(has("q35") && has("nvmm") && has("order=c,once=d"));
+	assert(has("-bios") && has("/boot/system/data/airVM/firmware/ovmf.bin"));
+	assert(!has("ich9-ahci,id=sata") && has("ide-hd,bus=ide.0,drive=hd"));
+	assert(has("ide-cd,bus=ide.2,drive=cd"));
+	const string settings = root + "/Ubuntu/settings";
+	const string diskPath = root + "/Ubuntu/disk.qcow2";
+	const string legacy = "airVM1 2 4096 48 1 \"/boot/home/Ubuntu.iso\"\n";
+	// A pre-upgrade machine that never got past the CD is safe to migrate.
+	ofstream(settings) << legacy;
+	assert(ubuntu.Save(root, false).empty());
+	assert(loaded.Load(root, ubuntu.name) && loaded.uefi);
+	// Change one unused byte without changing the length of the disk.
+	fstream(diskPath, ios::in | ios::out | ios::binary).seekp(-1, ios::end).put('x');
+	ubuntu.iso.clear();
+	ubuntu.hardware = false;
+	assert(ubuntu.Save(root, false).empty());
+	assert(loaded.Load(root, ubuntu.name));
+	args = loaded.Command(root, false);
+	assert(has("q35") && has("tcg") && has("order=c") && has("-bios"));
+	assert(count(args.begin(), args.end(), "-drive") == 1);
+	// Preserve an older BIOS disk even when its size matches a new disk.
+	ofstream(settings) << legacy;
+	assert(ubuntu.Save(root, false).empty());
+	assert(loaded.Load(root, ubuntu.name));
+	args = loaded.Command(root, false);
+	assert(has("pc") && !has("-bios") && has("ich9-ahci,id=sata"));
+	fstream(diskPath, ios::in | ios::out | ios::binary).seekp(-1, ios::end).put(0);
 	Process job;
 	assert(job.Start({"/bin/cat"}, root + "/log").empty());
 	assert(job.Send("quit\n"));

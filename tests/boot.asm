@@ -12,6 +12,31 @@ start:
     mov si, disk_message
     cmp byte [installed], 1
     je print
+    ; Repeatedly grow the SDL framebuffer like a graphical installer.
+    ; Leave each mode active long enough for QEMU to redraw the screen.
+    mov si, modes
+next_mode:
+    lodsw
+    test ax, ax
+    jz text_mode
+    mov bx, ax
+    mov ax, 0x4f02
+    int 0x10
+    cmp ax, 0x004f
+    jne video_error
+    mov ax, 0x8600
+    mov cx, 3
+    xor dx, dx
+    int 0x15
+    jmp next_mode
+video_error:
+    mov ax, 3
+    int 0x10
+    mov si, video_message
+    jmp print
+text_mode:
+    mov ax, 3
+    int 0x10
     mov dx, 0x80
     mov cx, 2
     mov bx, 0x600
@@ -46,6 +71,8 @@ print:
 halt:
     hlt
     jmp halt
+modes: dw 0x101, 0x118, 0x103, 0x118, 0x101, 0x118, 0
+video_message: db 'airVM: failed to switch VESA mode.',0
 installed: db 0
 marker: db 'airVM disposable installation test'
 marker_end:

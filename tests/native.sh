@@ -6,6 +6,11 @@ src=${1:?Pass the directory containing Boot.iso and the Boot test folder}
 engine=/boot/system/lib/airVM/qemu-system-x86_64
 firmware=/boot/system/data/airVM/firmware
 dir=$(mktemp -d)
+display=none
+if [[ ${2:-} == --display ]]; then
+	export SDL_FRAMEBUFFER_ACCELERATION=0 SDL_RENDER_DRIVER=software
+	display=sdl,gl=off,show-cursor=on
+fi
 pid=
 stop() {
 	if [[ -n $pid ]]; then
@@ -27,7 +32,7 @@ for mode in cd disk; do
 		expect='installed from CD'
 	fi
 	"$engine" -L "$firmware" -machine pc -accel nvmm -cpu host -smp 2 -m 512 \
-		-display none -vga std -monitor none -debugcon "file:$mode.txt" \
+		-display "$display" -vga std -monitor none -debugcon "file:$mode.txt" \
 		-serial none -parallel none -net none \
 		-device ich9-ahci,id=sata -drive if=none,id=hd,format=qcow2,file=test.qcow2 \
 		-device ide-hd,bus=sata.0,drive=hd "${media[@]}" &

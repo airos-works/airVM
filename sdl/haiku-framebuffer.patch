@@ -1,0 +1,110 @@
+diff --git a/src/misc/haiku/SDL_sysurl.cc b/src/misc/haiku/SDL_sysurl.cc
+index 5183234..341097c 100644
+--- a/src/misc/haiku/SDL_sysurl.cc
++++ b/src/misc/haiku/SDL_sysurl.cc
+@@ -26,3 +26,3 @@ int SDL_SYS_OpenURL(const char *url)
+ {
+-    BUrl burl(url);
++    BUrl burl(url, true);
+     const status_t rc = burl.OpenWithPreferredApplication(false);
+diff --git a/src/video/SDL_sysvideo.h b/src/video/SDL_sysvideo.h
+index faf598b..93b63aa 100644
+--- a/src/video/SDL_sysvideo.h
++++ b/src/video/SDL_sysvideo.h
+@@ -101,2 +101,5 @@ struct SDL_Window
+     SDL_bool surface_valid;
++#ifdef SDL_VIDEO_DRIVER_HAIKU
++    int framebuffer_w, framebuffer_h;
++#endif
+
+diff --git a/src/video/SDL_video.c b/src/video/SDL_video.c
+index 2f6c631..29b3420 100644
+--- a/src/video/SDL_video.c
++++ b/src/video/SDL_video.c
+@@ -2750,2 +2750,8 @@ static SDL_Surface *SDL_CreateWindowFramebuffer(SDL_Window *window)
+
++#ifdef SDL_VIDEO_DRIVER_HAIKU
++        /* airVM: A resize event from the looper can change window->w/h
++           between allocation and wrapping the bitmap in an SDL_Surface. */
++        window->framebuffer_w = w;
++        window->framebuffer_h = h;
++#endif
+         if (_this->CreateWindowFramebuffer(_this, window, &format, &pixels, &pitch) < 0) {
+diff --git a/src/video/haiku/SDL_bframebuffer.cc b/src/video/haiku/SDL_bframebuffer.cc
+index 71e7689..e04bcdd 100644
+--- a/src/video/haiku/SDL_bframebuffer.cc
++++ b/src/video/haiku/SDL_bframebuffer.cc
+@@ -27,2 +27,3 @@
+ #include <AppKit.h>
++#include <Autolock.h>
+ #include <InterfaceKit.h>
+@@ -54,7 +55,2 @@ int HAIKU_CreateWindowFramebuffer(_THIS, SDL_Window * window,
+
+-    /* Make sure we have exclusive access to frame buffer data */
+-    bwin->LockBuffer();
+-
+-    bwin->CreateView();
+-
+     /* format */
+@@ -64,12 +60,6 @@ int HAIKU_CreateWindowFramebuffer(_THIS, SDL_Window * window,
+
+-    /* Create the new bitmap object */
+-    BBitmap *bitmap = bwin->GetBitmap();
+-
+-    if (bitmap) {
+-        delete bitmap;
+-    }
+-    bitmap = new BBitmap(bwin->Bounds(), (color_space)bmode.space,
+-            false,    /* Views not accepted */
+-            true);    /* Contiguous memory required */
+-
++    /* airVM: SetWindowSize posts a message. Bounds() may still be the
++       previous mode when SDL starts writing the new window surface. */
++    BRect bounds(0, 0, window->framebuffer_w - 1, window->framebuffer_h - 1);
++    BBitmap *bitmap = new BBitmap(bounds, (color_space)bmode.space);
+     if (bitmap->InitCheck() != B_OK) {
+@@ -79,4 +69,12 @@ int HAIKU_CreateWindowFramebuffer(_THIS, SDL_Window * window,
+
+-
++    /* BView::Draw also uses the bitmap under the window looper lock. */
++    BAutolock lock(bwin);
++    if (!lock.IsLocked()) {
++        delete bitmap;
++        return SDL_SetError("Could not lock window!");
++    }
++    bwin->CreateView();
++    BBitmap *previous = bwin->GetBitmap();
+     bwin->SetBitmap(bitmap);
++    delete previous;
+
+@@ -88,3 +86,2 @@ int HAIKU_CreateWindowFramebuffer(_THIS, SDL_Window * window,
+
+-    bwin->UnlockBuffer();
+     return 0;
+@@ -110,3 +107,6 @@ void HAIKU_DestroyWindowFramebuffer(_THIS, SDL_Window * window) {
+
+-    bwin->LockBuffer();
++    BAutolock lock(bwin);
++    if (!lock.IsLocked()) {
++        return;
++    }
+
+@@ -114,8 +114,6 @@ void HAIKU_DestroyWindowFramebuffer(_THIS, SDL_Window * window) {
+     BBitmap *bitmap = bwin->GetBitmap();
+-    delete bitmap;
+     bwin->SetBitmap(NULL);
++    delete bitmap;
+
+     bwin->RemoveView();
+-
+-    bwin->UnlockBuffer();
+ }
+diff --git a/src/video/haiku/SDL_bvideo.cc b/src/video/haiku/SDL_bvideo.cc
+index d541289..8b7e094 100644
+--- a/src/video/haiku/SDL_bvideo.cc
++++ b/src/video/haiku/SDL_bvideo.cc
+@@ -307,3 +307,3 @@ int HAIKU_OpenURL(const char *url)
+ {
+-    BUrl burl(url);
++    BUrl burl(url, true);
+     const status_t rc = burl.OpenWithPreferredApplication(false);
