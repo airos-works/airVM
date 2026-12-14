@@ -10,6 +10,7 @@ export LINUXVM_CACHE=${LINUXVM_CACHE:-/data2/airos/cache/linuxvm}
 export AIRVM_ROOT=$root
 mkdir -p "$out/source"
 cp -R "$linuxvm"/{tools,qemu} "$out/source/"
+cp qemu/nvmm-errors.patch "$out/source/qemu/patches/0004-airvm-nvmm-errors.patch"
 script=$out/source/tools/build-qemu.sh
 sed -i 's/libslirp_devel zlib_devel/& pixman_devel libsdl2_devel openssl3_devel/; s/--enable-slirp /&--enable-sdl --enable-pixman --enable-tpm /; s/ >\/dev\/null$//' "$script"
 sed -i '/^accel=(--enable-tcg)/i "$AIRVM_ROOT/tools/build-tpm.sh" "$src"' "$script"

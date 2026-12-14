@@ -1,0 +1,16 @@
+--- a/target/i386/nvmm/nvmm-all.c
++++ b/target/i386/nvmm/nvmm-all.c
+@@ -1024,3 +1024,3 @@
+             error_report("NVMM: Failed to execute a VCPU.");
+-            abort();
++            _exit(EXIT_FAILURE);
+         }
+@@ -1160,5 +1160,5 @@
+     if (ret == -1) {
+-        error_report("NVMM: Failed to map HVA, HostVA:%p "
+-            "Size:%p bytes, error=%d",
+-            (void *)hva, (void *)size, errno);
++        error_report("NVMM cannot reserve guest memory. Reduce memory "
++                     "or close other applications and try again.");
++        _exit(EXIT_FAILURE);
+     }

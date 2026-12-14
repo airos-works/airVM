@@ -1,10 +1,5 @@
 --- a/target/i386/nvmm/nvmm-all.c
 +++ b/target/i386/nvmm/nvmm-all.c
-@@ -1024,3 +1024,3 @@
-             error_report("NVMM: Failed to execute a VCPU.");
--            abort();
-+            _exit(EXIT_FAILURE);
-         }
 @@ -1078,2 +1078,6 @@
 -    if (!memory_region_is_ram(mr)) {
 +    /* airVM attaches EDK II as two pflash devices. NVMM must be able
@@ -34,12 +29,3 @@
 -        memory_region_is_rom(mr), mr->name);
 +        firmware || section->readonly || memory_region_is_rom(mr), mr->name);
  }
-@@ -1160,5 +1180,5 @@
-     if (ret == -1) {
--        error_report("NVMM: Failed to map HVA, HostVA:%p "
--            "Size:%p bytes, error=%d",
--            (void *)hva, (void *)size, errno);
-+        error_report("NVMM cannot reserve guest memory. Reduce memory "
-+                     "or close other applications and try again.");
-+        exit(EXIT_FAILURE);
-     }
