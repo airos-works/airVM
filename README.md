@@ -54,26 +54,37 @@ with that preset are hidden in this build.
 
 ## Prepare an installed machine on Linux
 
-On the Linux build workstation, `tools/install-guest` automates air/OS and
-Haiku installation. It uses the x86_64 SDK's `bfs_shell`, Python 3.9 or
-later and `qemu-img`. Run it as a regular user. Use a filesystem with
-sparse files and several GiB of free space for the temporary files.
+On a Linux workstation, use Python 3.9 or later and `qemu-img`. Run the
+helper as a regular user on a filesystem with sparse files and space
+for both the installer and the growing disk. Provide a new folder name.
 
 ```sh
 tools/install-guest airos "airOS Summit"
 tools/install-guest haiku "Haiku Summit" --disk 16
+tools/install-guest ubuntu "Ubuntu Summit"
 ```
 
 Each command downloads and checks the preset image. To reuse an existing
 copy, pass `--iso /path/to/preset.iso`. The helper rejects other builds
-and existing destination names. It creates a new BIOS-bootable BFS disk,
-copies the base system and home directory, requests first-boot package
-processing, and converts the disk to a standalone QCOW2 file. The optional
-development packages on the CD are omitted.
+and existing destination names. It creates a standalone QCOW2 disk and
+settings with hardware acceleration enabled and no CD mounted.
+
+* **air/OS and Haiku** require the air/OS x86_64 SDK's `bfs_shell`. The
+  helper prepares a BIOS-bootable BFS partition, copies the base system
+  and home directory and requests first-boot package processing. Optional
+  development packages on the CD are omitted.
+* **Ubuntu Desktop** requires KVM access, `qemu-system-x86_64`, `openssl`,
+  `xorriso`, 6 GiB of available RAM and a virtual disk of at least 32 GiB.
+  Set a new password for the guest account `tester` when prompted. For
+  automation, use `--password-stdin` with input from a private file.
+  The installer runs offline in a temporary VM with only the new disk
+  and two read-only CDs. Allow up to 45 minutes. The temporary seed CD
+  contains a password hash and is removed after installation.
 
 Copy the entire new folder to `~/airVM/` on air/OS while airVM is closed.
 Open airVM, select the machine and click **Start**. The first boot can take
-several minutes. Choose a language and **Try Haiku** or **Try air/OS**.
+several minutes. In Ubuntu, sign in as `tester`. In Haiku and air/OS,
+choose a language and **Try Haiku** or **Try air/OS**.
 The system is already installed on the writable disk. Subsequent boots go
 straight to the desktop.
 
@@ -140,7 +151,9 @@ Run `tests/run.sh` with g++, qemu-img and qemu-io to check settings,
 argument escaping, disk allocation and child processes.
 Run `tests/download.sh` for an offline checksum and clean-up test.
 Run `tests/install-guest.sh` for the installer guard checks. Pass a folder
-containing both preset ISOs to also test disk and settings creation.
+containing both air/OS and Haiku preset ISOs to test disk and settings
+creation. Add `--ubuntu` after the directory for an offline Ubuntu
+installation test with the pinned Ubuntu ISO and KVM.
 On a Linux host with KVM, NASM, xorriso and QEMU installed, `tests/kvm.sh`
 boots a marked disposable disk from CD, writes a boot sector, reboots
 without the CD and checks the disk.

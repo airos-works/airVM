@@ -14,6 +14,10 @@ reject() {
 }
 reject haiku "$dest" --iso "$dir/invalid.iso"
 grep -q 'SHA-256 verification failed' "$dir/log"
+reject ubuntu "$dest" --disk 31
+grep -q '32 to 256' "$dir/log"
+reject haiku "$dest" --password-stdin
+grep -q 'only available for Ubuntu' "$dir/log"
 reject airos "$dest" --disk 7
 reject haiku "$dest" --disk 257
 [[ ! -e $dest ]]
@@ -40,3 +44,18 @@ info = json.load(sys.stdin)
 assert info["virtual-size"] == 16 << 30 and info["format"] == "qcow2"
 assert "backing-filename" not in info'
 done
+
+if [[ ${2:-} == --ubuntu ]]; then
+	reject ubuntu "$dir/ubuntu" --password-stdin --iso "$dir/invalid.iso" <<< short
+	grep -q 'password of 8 to 128 bytes' "$dir/log"
+	openssl rand -hex 16 | tools/install-guest ubuntu "$dir/ubuntu" --password-stdin \
+		--iso "$1/Ubuntu-24.04.5.1.iso"
+	grep -Fx 'airVM1 2 4096 48 1 ""' "$dir/ubuntu/settings"
+	qemu-img info --output=json "$dir/ubuntu/disk.qcow2" | python3 -c '
+import json, sys
+info = json.load(sys.stdin)
+assert info["virtual-size"] == 48 << 30 and info["format"] == "qcow2"
+assert "backing-filename" not in info'
+	[[ $(ls -A "$dir/ubuntu" | wc -l) == 2 ]]
+	if compgen -G "$dir/.airvm-*" >/dev/null; then exit 1; fi
+fi

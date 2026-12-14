@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Install a pinned Haiku or air/OS image into a new airVM folder on Linux."""
+"""Install a pinned Haiku, air/OS or Ubuntu image into a new airVM folder on Linux."""
 import argparse
+import getpass
 import hashlib
 import os
 from pathlib import Path
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 
 # Digests here cover the decompressed, bootable images. fetch-iso verifies
@@ -16,6 +18,8 @@ PRESETS = {
               "d0a4ca0d8d1ce8cdb79cd8697885f1aac54a6bc46ffeeb5665ba16a4294f2d47"),
     "haiku": (1, 2048, 16, "Haiku-beta6.iso",
               "bb7743474fd175aea511be1799764ba054465285bbdf54c4722ca61d1fb4f5c9"),
+    "ubuntu": (2, 4096, 48, "Ubuntu-24.04.5.1.iso",
+               "4da4a0c9035da8e68a59a838674f403f0a54472c78a83b4fb7f78d03588f85a7"),
 }
 
 
@@ -100,36 +104,128 @@ def install(work, shell, image, size):
     return disk
 
 
+def ubuntu_password(stdin):
+    if stdin:
+        password = sys.stdin.readline().rstrip("\n")
+    else:
+        password = getpass.getpass("Ubuntu password for tester: ")
+        if password != getpass.getpass("Repeat password: "):
+            raise ValueError("Passwords do not match.")
+    if not 8 <= len(password.encode()) <= 128 or any(c in password for c in "\r\n\0"):
+        raise ValueError("Choose a single-line password of 8 to 128 bytes.")
+    return subprocess.check_output(["openssl", "passwd", "-6", "-stdin"],
+                                   input=password + "\n", text=True).strip()
+
+
+def install_ubuntu(work, image, disk, password_hash):
+    # The installer only sees a fresh virtual disk and two read-only CDs.
+    # Keep the password hash and serial output in the private temporary folder.
+    seed = work / "seed"
+    seed.mkdir()
+    (seed / "meta-data").write_text("instance-id: airvm-ubuntu\nlocal-hostname: airvm\n")
+    (seed / "user-data").write_text(f"""#cloud-config
+autoinstall:
+  version: 1
+  refresh-installer:
+    update: false
+  source:
+    id: ubuntu-desktop
+    search_drivers: false
+  identity:
+    username: tester
+    hostname: airvm
+    password: '{password_hash}'
+  storage:
+    layout:
+      name: direct
+  apt:
+    geoip: false
+    fallback: offline-install
+  late-commands:
+    - "echo AIRVM-INSTALLED >/dev/ttyS0"
+  error-commands:
+    - "echo AIRVM-FAILED >/dev/ttyS0"
+    - "poweroff"
+  shutdown: poweroff
+""")
+    subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-J", "-R", "-V", "CIDATA",
+                    "-o", "seed.iso", "seed"], cwd=work, check=True)
+    subprocess.run(["xorriso", "-report_about", "WARNING", "-osirrox", "on",
+                    "-indev", image.name, "-extract", "/casper/vmlinuz", "vmlinuz",
+                    "-extract", "/casper/initrd", "initrd"], cwd=work, check=True)
+    subprocess.run(["qemu-img", "create", "-f", "qcow2", "disk.qcow2", f"{disk}G"],
+                   cwd=work, check=True)
+    print("Installing Ubuntu offline with KVM. This can take several minutes.", flush=True)
+    subprocess.run([
+        "qemu-system-x86_64", "-name", "airVM-ubuntu", "-machine", "pc", "-accel", "kvm",
+        "-cpu", "host", "-smp", "2", "-m", "6144", "-vga", "std",
+        "-global", "VGA.xres=1024", "-global", "VGA.yres=768",
+        "-device", "qemu-xhci", "-device", "usb-tablet", "-nic", "none",
+        "-display", "none", "-serial", "file:boot.log", "-parallel", "none",
+        "-monitor", "none", "-rtc", "base=utc", "-device", "ich9-ahci,id=sata",
+        "-drive", "if=none,id=hd,format=qcow2,file=disk.qcow2",
+        "-device", "ide-hd,bus=sata.0,drive=hd",
+        "-drive", f"if=none,id=cd,media=cdrom,format=raw,readonly=on,file={image.name}",
+        "-device", "ide-cd,bus=sata.2,drive=cd",
+        "-drive", "if=none,id=seed,media=cdrom,format=raw,readonly=on,file=seed.iso",
+        "-device", "ide-cd,bus=sata.3,drive=seed", "-kernel", "vmlinuz", "-initrd", "initrd",
+        "-append", "boot=casper autoinstall console=ttyS0 console=tty0 ---", "-no-reboot",
+    ], cwd=work, check=True, timeout=45 * 60)
+    log = (work / "boot.log").read_bytes()
+    if b"AIRVM-INSTALLED" not in log or b"AIRVM-FAILED" in log:
+        raise ValueError("Ubuntu did not report a successful installation.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("system", choices=PRESETS)
     parser.add_argument("destination", type=Path, help="new machine folder")
     parser.add_argument("--iso", type=Path, help="reuse the exact preset ISO")
-    parser.add_argument("--disk", type=int, help="disk capacity in GiB, from 8 to 256")
+    parser.add_argument("--disk", type=int, help="disk capacity in GiB")
+    parser.add_argument("--password-stdin", action="store_true",
+                        help="read the Ubuntu tester password from standard input")
     args = parser.parse_args()
     guest, memory, disk, filename, digest = PRESETS[args.system]
     if args.disk is not None:
         disk = args.disk
-    if not 8 <= disk <= 256:
-        parser.error("Choose a disk size from 8 to 256 GiB.")
+    ubuntu = args.system == "ubuntu"
+    minimum = 32 if ubuntu else 8
+    if not minimum <= disk <= 256:
+        parser.error(f"Choose a disk size from {minimum} to 256 GiB.")
+    if args.password_stdin and not ubuntu:
+        parser.error("--password-stdin is only available for Ubuntu.")
     dest = args.destination.absolute()
     if dest.name.startswith(".") or dest.name.strip() != dest.name or len(dest.name.encode()) > 100 \
             or "\n" in dest.name or "\r" in dest.name or os.path.lexists(dest):
         parser.error("Use an unused, visible machine folder name of at most 100 bytes.")
-    sdk = Path(os.getenv("AIROS_SDK", "/data1/airos/sdk")) / "x86_64/env.sh"
-    tools = subprocess.check_output(["bash", "-ec", 'source "$1"; printf %s "$TOOLS"',
-                                     "airVM", sdk], text=True)
-    shell = Path(tools) / "bfs_shell/bfs_shell"
-    if not os.access(shell, os.X_OK) or not shutil.which("qemu-img"):
-        parser.error("Install the SDK build tools and qemu-img first.")
+    if not shutil.which("qemu-img"):
+        parser.error("Install qemu-img first.")
+    if ubuntu:
+        if not os.access("/dev/kvm", os.R_OK | os.W_OK):
+            parser.error("Ubuntu installation requires access to /dev/kvm.")
+        for command in ("openssl", "xorriso", "qemu-system-x86_64"):
+            if not shutil.which(command):
+                parser.error(f"Install {command} first.")
+        password_hash = ubuntu_password(args.password_stdin)
+    else:
+        sdk = Path(os.getenv("AIROS_SDK", "/data1/airos/sdk")) / "x86_64/env.sh"
+        tools = subprocess.check_output(["bash", "-ec", 'source "$1"; printf %s "$TOOLS"',
+                                         "airVM", sdk], text=True)
+        shell = Path(tools) / "bfs_shell/bfs_shell"
+        if not os.access(shell, os.X_OK):
+            parser.error("Install the SDK build tools first.")
     with tempfile.TemporaryDirectory(prefix=".airvm-", dir=dest.parent) as tmp:
         work = Path(tmp)
         print("Verifying", filename, flush=True)
         image = checked_image(work, filename, digest, args.iso)
-        print(f"Installing on a {disk} GiB BFS disk", flush=True)
-        raw = install(work, shell, image, disk << 30)
         qcow = work / "disk.qcow2"
-        subprocess.run(["qemu-img", "convert", "-f", "raw", "-O", "qcow2", raw, qcow], check=True)
+        if ubuntu:
+            install_ubuntu(work, image, disk, password_hash)
+        else:
+            print(f"Installing on a {disk} GiB BFS disk", flush=True)
+            raw = install(work, shell, image, disk << 30)
+            subprocess.run(["qemu-img", "convert", "-f", "raw", "-O", "qcow2", raw, qcow],
+                           check=True)
         subprocess.run(["qemu-img", "check", "-f", "qcow2", qcow], check=True)
         settings = work / "settings"
         settings.write_text(f'airVM1 {guest} {memory} {disk} 1 ""\n')
@@ -142,5 +238,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, subprocess.CalledProcessError, ValueError) as error:
+    except (OSError, subprocess.SubprocessError, ValueError, EOFError) as error:
         raise SystemExit(str(error))
