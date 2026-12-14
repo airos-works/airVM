@@ -92,6 +92,13 @@ int main(int argc, char** argv)
 	for (int i = 0; i < 100 && !job.Poll(success); ++i)
 		usleep(20000);
 	assert(!job.Active() && !success);
+	// A suspended child cannot process SIGTERM. Exercise the explicit retry.
+	assert(job.Start({"/bin/sh", "-c", "kill -STOP $$"}, root + "/log").empty());
+	usleep(100000);
+	job.Cancel(true);
+	for (int i = 0; i < 100 && !job.Poll(success); ++i)
+		usleep(20000);
+	assert(!job.Active() && !success);
 	assert(job.Start({"/bin/echo", "two words"}, root + "/log").empty());
 	for (int i = 0; i < 100 && !job.Poll(success); ++i)
 		usleep(20000);

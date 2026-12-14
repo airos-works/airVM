@@ -278,7 +278,9 @@ Library::Refresh()
 	fInstallItem->SetEnabled(idle && fNew && guest >= 0 && guests[guest].image);
 	fBootItem->SetEnabled(idle && !fISO.empty());
 	fStartItem->SetEnabled(idle && !fNew);
-	fBoot->SetLabel(running ? "Power Off…" : "Boot from CD");
+	const char* off = running && fCanceled ? "Force Quit…" : "Power Off…";
+	fPowerItem->SetLabel(off);
+	fBoot->SetLabel(running ? off : "Boot from CD");
 	fBoot->SetEnabled(running || fBootItem->IsEnabled());
 	fStart->SetLabel(running ? "Shut Down" : "Start");
 	fStart->SetEnabled(running || fStartItem->IsEnabled());
@@ -440,7 +442,7 @@ Library::Poll()
 	string path;
 	path.swap(fDownload);
 	if (fCanceled)
-		Status("Download canceled");
+		Status(path.empty() ? "Stopped" : "Download canceled");
 	else if (!success || (!path.empty() && !RegularFile(path))) {
 		Status(path.empty() ? "Guest exited with an error" : "Download failed");
 		std::ifstream log(fLog);
@@ -484,12 +486,18 @@ Library::MessageReceived(BMessage* message)
 			case kOff:
 			case kBoot:
 				if (fDownload.empty()) {
-					auto alert = new BAlert("Power off",
-						"Power off immediately? Unsaved guest data may be lost.", "Power Off",
+					auto alert = new BAlert("Power off", fCanceled
+						? "Force the guest process to quit? This can damage the virtual disk."
+						: "Power off immediately? Unsaved guest data may be lost.",
+						fCanceled ? "Force Quit" : "Power Off",
 						"Cancel", nullptr, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 					alert->SetShortcut(1, B_ESCAPE);
-					if (alert->Go() == 0)
-						fJob.Cancel();
+					if (alert->Go() == 0) {
+						fJob.Cancel(fCanceled);
+						fCanceled = true;
+						Status("Stopping…");
+						Refresh();
+					}
 				}
 				return;
 			case kFetch:
