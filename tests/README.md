@@ -46,3 +46,17 @@ If NVMM cannot reserve memory, the app should report the failure and
 remain usable. On the 6 GiB host this was reproduced with a 4096 MiB
 machine. Changing it to 2048 MiB allowed the CD test and disk reboot
 without restarting airVM.
+
+## Native resize regression
+
+After building the engine, run `tests/build-resize.sh` on Linux. Copy
+`build/resize-test` to x86_64 air/OS and run it in Terminal. It links the
+same SDL archive as the engine. The test resizes a native BWindow while
+scaling a 1024×768 texture. It checks that SDL delivers size changes on
+the drawing thread and that the renderer reaches the final 1000×750 size.
+Multiple changes may be combined into a single event.
+
+The 0.1.0-2 archive failed the thread check. The 0.1.0-3 archive passed
+three consecutive runs on the nested air/OS test host. Also run the
+[graphical boot test](../README.md#verification) with `--display` to
+cover guest-initiated mode switches.

@@ -30,6 +30,73 @@ index 2f6c631..29b3420 100644
 +        window->framebuffer_h = h;
 +#endif
          if (_this->CreateWindowFramebuffer(_this, window, &format, &pixels, &pitch) < 0) {
+diff --git a/src/video/haiku/SDL_BWin.h b/src/video/haiku/SDL_BWin.h
+index 4d4d4af..15efb54 100644
+--- a/src/video/haiku/SDL_BWin.h
++++ b/src/video/haiku/SDL_BWin.h
+@@ -106,3 +106,3 @@ class SDL_BWin : public BWindow
+         _shown = false;
+-        _inhibit_resize = false;
++        _resizePending = false;
+         _mouse_focused = false;
+@@ -242,10 +242,5 @@ class SDL_BWin : public BWindow
+     {
+-        /* Post a message to the BApp so that it can handle the window event */
+-        BMessage msg(BAPP_WINDOW_RESIZED);
+-
+-        msg.AddInt32("window-w", (int)width + 1);
+-        msg.AddInt32("window-h", (int)height + 1);
+-        _PostWindowEvent(msg);
+-
+-        /* Perform normal hook operations */
++        /* airVM: BWindow holds its looper lock here. Coalesce a drag
++           instead of running SDL renderer callbacks on SDLLooper. */
++        _resizePending = true;
+         BWindow::FrameResized(width, height);
+@@ -253,2 +248,17 @@ class SDL_BWin : public BWindow
+
++    bool TakeResize(int &width, int &height)
++    {
++        if (!Lock())
++            return false;
++        const bool pending = _resizePending;
++        if (pending) {
++            _resizePending = false;
++            const BRect bounds = Bounds();
++            width = bounds.IntegerWidth() + 1;
++            height = bounds.IntegerHeight() + 1;
++        }
++        Unlock();
++        return pending;
++    }
++
+     bool QuitRequested()
+@@ -723,3 +733,3 @@ class SDL_BWin : public BWindow
+     bool _shown;
+-    bool _inhibit_resize;
++    bool _resizePending;
+
+diff --git a/src/video/haiku/SDL_bevents.cc b/src/video/haiku/SDL_bevents.cc
+index cd9f418..8d664c2 100644
+--- a/src/video/haiku/SDL_bevents.cc
++++ b/src/video/haiku/SDL_bevents.cc
+@@ -25,2 +25,3 @@
+ #include "SDL_bevents.h"
++#include "SDL_BWin.h"
+
+@@ -31,3 +32,11 @@ extern "C" {
+ void HAIKU_PumpEvents(_THIS) {
+-    /* Since the event thread is its own thread, this isn't really necessary */
++    /* airVM: A resize can synchronously replace the software surface.
++       Deliver it between frames, with the native window lock released. */
++    for (SDL_Window *win = _this->windows; win; win = win->next) {
++        SDL_BWin *bwin = static_cast<SDL_BWin *>(win->driverdata);
++        int width, height;
++        if (bwin && bwin->TakeResize(width, height)) {
++            SDL_SendWindowEvent(win, SDL_WINDOWEVENT_RESIZED, width, height);
++        }
++    }
+ }
 diff --git a/src/video/haiku/SDL_bframebuffer.cc b/src/video/haiku/SDL_bframebuffer.cc
 index 71e7689..e04bcdd 100644
 --- a/src/video/haiku/SDL_bframebuffer.cc
