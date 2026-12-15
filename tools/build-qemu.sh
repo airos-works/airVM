@@ -10,6 +10,15 @@ export LINUXVM_CACHE=${LINUXVM_CACHE:-/data2/airos/cache/linuxvm}
 mkdir -p "$out/source"
 cp -R "$linuxvm"/{tools,qemu} "$out/source/"
 cp qemu/nvmm-errors.patch "$out/source/qemu/patches/0004-airvm-nvmm-errors.patch"
+cp qemu/nvmm-display.patch "$out/source/qemu/patches/0005-airvm-nvmm-display.patch"
+# linuxvm applies its patch directory only when unpacking QEMU. Also
+# upgrade an engine tree cached by an earlier airVM build.
+for src in "$out"/qemu-*/.patched; do
+	[[ -f $src ]] || continue
+	if ! grep -q 'scon->last_frame' "${src%/*}/ui/sdl2-2d.c"; then
+		patch -d "${src%/*}" -p1 < qemu/nvmm-display.patch
+	fi
+done
 cp -p sdl/haiku-framebuffer.patch tools/build-sdl.sh "$out/source/"
 script=$out/source/tools/build-qemu.sh
 sed -i 's/libslirp_devel zlib_devel/& pixman_devel/; s/--enable-slirp /&--enable-sdl --enable-pixman /; s/ >\/dev\/null$//' "$script"

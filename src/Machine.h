@@ -32,7 +32,8 @@ struct Machine {
 	std::string Validate() const;
 	std::string Save(const std::string& root, bool create) const;
 	bool Load(const std::string& root, const std::string& folder);
-	std::vector<std::string> Command(const std::string& root, bool install) const;
+	std::vector<std::string> Command(const std::string& root, bool install,
+		unsigned hostCPUs = 0) const;
 };
 
 bool RegularFile(const std::string& path);

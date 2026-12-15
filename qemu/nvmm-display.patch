@@ -1,0 +1,99 @@
+--- a/include/ui/sdl2.h
++++ b/include/ui/sdl2.h
+@@ -34,2 +34,5 @@
+     SDL_Texture *texture;
++    uint8_t *last_frame;
++    bool frame_valid;
++    unsigned probe_delay;
+     SDL_Window *real_window;
+--- a/ui/sdl2-2d.c
++++ b/ui/sdl2-2d.c
+@@ -29,2 +29,3 @@
+ #include "ui/sdl2.h"
++#include "system/nvmm.h"
+
+@@ -36,3 +37,4 @@
+     SDL_Rect rect;
+-    size_t surface_data_offset;
++    const uint8_t *pixels;
++    int pitch, output_w, output_h;
+     assert(!scon->opengl);
+@@ -43,4 +45,26 @@
+
+-    surface_data_offset = surface_bytes_per_pixel(surf) * x +
+-                          surface_stride(surf) * y;
++    pitch = surface_stride(surf);
++    pixels = surface_data(surf) + surface_bytes_per_pixel(surf) * x +
++             (size_t)pitch * y;
++    /*
++     * NVMM marks all VRAM dirty on every sync. Avoid scaling, presenting
++     * and compositing a stationary desktop repeatedly. Upload the saved
++     * bytes so concurrent guest writes cannot invalidate the comparison.
++     */
++    if (scon->last_frame && x == 0 && y == 0 &&
++        w == surface_width(surf) && h == surface_height(surf)) {
++        size_t bytes = (size_t)pitch * h;
++        if (scon->probe_delay) {
++            scon->probe_delay--;
++        } else if (scon->frame_valid) {
++            if (!memcmp(scon->last_frame, pixels, bytes)) {
++                return;
++            }
++            /* During motion, upload directly and retry in about 250 ms. */
++            scon->probe_delay = 8;
++        } else {
++            memcpy(scon->last_frame, pixels, bytes);
++            pixels = scon->last_frame;
++        }
++    }
+     rect.x = x;
+@@ -49,8 +73,14 @@
+     rect.h = h;
+-
+-    SDL_UpdateTexture(scon->texture, &rect,
+-                      surface_data(surf) + surface_data_offset,
+-                      surface_stride(surf));
+-    SDL_RenderClear(scon->real_renderer);
+-    SDL_RenderCopy(scon->real_renderer, scon->texture, NULL, NULL);
++    scon->frame_valid = false;
++    if (SDL_UpdateTexture(scon->texture, &rect, pixels, pitch) < 0) {
++        return;
++    }
++    /* Only a scaled viewport can leave uncovered margins. */
++    if (SDL_GetRendererOutputSize(scon->real_renderer, &output_w, &output_h) ||
++        output_w != surface_width(surf) || output_h != surface_height(surf)) {
++        SDL_RenderClear(scon->real_renderer);
++    }
++    if (SDL_RenderCopy(scon->real_renderer, scon->texture, NULL, NULL) == 0) {
++        scon->frame_valid = pixels == scon->last_frame;
++    }
+     SDL_RenderPresent(scon->real_renderer);
+@@ -67,2 +97,4 @@
+
++    g_clear_pointer(&scon->last_frame, g_free);
++    scon->frame_valid = false;
+     scon->surface = new_surface;
+@@ -98,4 +130,7 @@
+         break;
+-    case PIXMAN_a8r8g8b8:
+     case PIXMAN_x8r8g8b8:
++        /* Match Haiku's RGB32 bitmap without converting the spare byte. */
++        format = SDL_PIXELFORMAT_RGB888;
++        break;
++    case PIXMAN_a8r8g8b8:
+         format = SDL_PIXELFORMAT_ARGB8888;
+@@ -123,2 +158,8 @@
+                                       surface_height(new_surface));
++    if (nvmm_enabled() && scon->texture &&
++        surface_stride(new_surface) == surface_width(new_surface) *
++                                       surface_bytes_per_pixel(new_surface)) {
++        scon->last_frame = g_try_malloc_n(surface_height(new_surface),
++                                          surface_stride(new_surface));
++    }
+     sdl2_2d_redraw(scon);
+@@ -142,2 +183,5 @@
+     }
++    /* A resize or expose needs a fresh presentation even if idle. */
++    scon->frame_valid = false;
++    scon->probe_delay = 0;
+     sdl2_2d_update(&scon->dcl, 0, 0,

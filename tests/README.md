@@ -60,3 +60,24 @@ The 0.1.0-2 archive failed the thread check. The 0.1.0-3 archive passed
 three consecutive runs on the nested air/OS test host. Also run the
 [graphical boot test](../README.md#verification) with `--display` to
 cover guest-initiated mode switches.
+
+## Ubuntu performance checks
+
+For an accelerated Ubuntu guest on a host with eight or more logical
+CPUs, check that `nproc` in the guest reports four after a cold start.
+Verify the desktop repaints after leaving it still, moving the pointer,
+resizing the window, minimizing and restoring it, and switching resolutions.
+For the software path, check that the guest still has two CPUs.
+
+On a Framework Desktop with a Ryzen AI Max+ 395, a disposable Ubuntu
+kernel and test initramfs ran the same four-worker pixel calculation
+in a median of 284 ms with two vCPUs and 146 ms with four. Eight vCPUs
+also took 146 ms. The single-thread test was essentially unchanged.
+The test used three samples per configuration and the same host CPU
+model under NVMM. These measurements cover parallel CPU work only.
+
+On a separate nested air/OS host, a stationary 1024×768 32-bit VESA
+screen used about 87 ms of QEMU main-thread CPU time per second on
+0.1.0-3 and 47 ms on 0.1.0-4. These are averages of four one-second
+`top` samples. A second test continuously changed a band of pixels
+and checked that it stayed visible while resizing.

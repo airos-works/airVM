@@ -48,6 +48,12 @@ air/OS image after verification. It checks cached images before reusing them.
 If an image is retired or a cached file is damaged, choose a local ISO or
 move the old image out of the library before downloading again.
 
+Ubuntu uses four virtual CPUs with NVMM on hosts reporting at least
+eight logical CPUs. Other configurations use two. The choice is automatic
+at each launch, including for existing Ubuntu machines. The guest desktop
+still renders in software. If a browser or build pushes Ubuntu into swap,
+shut down the guest and try 8192 MiB on a host with enough free memory.
+
 New Ubuntu machines use UEFI. If an earlier build stalled at **Booting
 from DVD/CD**, select the same machine and click **Boot from CD** again.
 airVM switches to UEFI when the disk still matches a fresh airVM disk.

@@ -373,7 +373,9 @@ Library::Boot(bool install)
 		return;
 	}
 	system_info info;
+	unsigned hostCPUs = 0;
 	if (m.hardware && get_system_info(&info) == B_OK) {
+		hostCPUs = info.cpu_count;
 		uint64 available = (info.max_pages - info.used_pages + info.cached_pages)
 			* B_PAGE_SIZE / 1048576;
 		if (uint64(m.memory) > available) {
@@ -382,7 +384,7 @@ Library::Boot(bool install)
 			return;
 		}
 	}
-	StartJob(m.Command(fRoot, install), fRoot + "/" + m.name + "/qemu.log");
+	StartJob(m.Command(fRoot, install, hostCPUs), fRoot + "/" + m.name + "/qemu.log");
 }
 
 void

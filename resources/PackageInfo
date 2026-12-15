@@ -1,5 +1,5 @@
 name airvm
-version 0.1.0-3
+version 0.1.0-4
 architecture x86_64
 summary "Virtual machines for air/OS"
 description "Create x86_64 machines with growable disks, mount installer CDs and run graphical guests with QEMU and NVMM."

@@ -182,7 +182,7 @@ Escape(const string& value)
 }
 
 std::vector<string>
-Machine::Command(const string& root, bool install) const
+Machine::Command(const string& root, bool install, unsigned hostCPUs) const
 {
 	const string dir = Escape(root + "/" + name);
 	// SeaBIOS text mode can stay black on Q35 under NVMM. Add AHCI
@@ -190,13 +190,15 @@ Machine::Command(const string& root, bool install) const
 	// GRUB on the Ubuntu installer can stall in BIOS real mode under
 	// NVMM. Q35 has built-in SATA and boots the same disc through EDK II.
 	const bool q35 = guest == Ubuntu && uefi;
+	// Leave room for the host and QEMU's display and I/O threads.
+	const bool fourCPUs = guest == Ubuntu && hardware && hostCPUs >= 8;
 	const bool addSata = guest != Other && !q35;
 	std::vector<string> args = {
 		"/boot/system/lib/airVM/qemu-system-x86_64",
 		"-L", "/boot/system/data/airVM/firmware",
 		"-name", "guest=" + Escape(name), "-machine", q35 ? "q35" : "pc",
 		"-accel", hardware ? "nvmm" : "tcg",
-		"-cpu", hardware ? "host" : "max", "-smp", "2",
+		"-cpu", hardware ? "host" : "max", "-smp", fourCPUs ? "4" : "2",
 		"-m", std::to_string(memory), "-display", "sdl,gl=off,show-cursor=on",
 		"-vga", "std", "-global", "VGA.xres=1024", "-global", "VGA.yres=768",
 		"-device", "qemu-xhci", "-device", "usb-tablet",

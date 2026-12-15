@@ -33,11 +33,18 @@ int main(int argc, char** argv)
 	auto has = [&](string value) {
 		return find(args.begin(), args.end(), value) != args.end();
 	};
+	auto cpus = [&]() {
+		auto option = find(args.begin(), args.end(), "-smp");
+		assert(option != args.end() && option + 1 != args.end());
+		return *(option + 1);
+	};
+	assert(cpus() == "2");
 	assert(has("nvmm") && has("host") && has("2048") && has("order=c,once=d"));
 	assert(has("guest=Haiku,, Summit"));
 	for (int guest : {AirOS, Haiku, Ubuntu, Fedora, Other}) {
 		loaded.guest = guest;
-		args = loaded.Command(root, true);
+		args = loaded.Command(root, true, 8);
+		assert(cpus() == (guest == Ubuntu ? "4" : "2"));
 		assert(has("pc"));
 		assert(has("ich9-ahci,id=sata") == (guest != Other));
 		assert(has("ide-hd,bus=sata.0,drive=hd") == (guest != Other));
@@ -70,7 +77,12 @@ int main(int argc, char** argv)
 	ubuntu.iso = "/boot/home/Ubuntu.iso";
 	assert(ubuntu.Save(root, true).empty());
 	assert(loaded.Load(root, ubuntu.name));
-	args = loaded.Command(root, true);
+	args = loaded.Command(root, false, 7);
+	assert(cpus() == "2");
+	args = loaded.Command(root, false, 32);
+	assert(cpus() == "4");
+	args = loaded.Command(root, true, 8);
+	assert(cpus() == "4");
 	assert(has("q35") && has("nvmm") && has("order=c,once=d"));
 	assert(has("-bios") && has("/boot/system/data/airVM/firmware/ovmf.bin"));
 	assert(!has("ich9-ahci,id=sata") && has("ide-hd,bus=ide.0,drive=hd"));
@@ -88,7 +100,8 @@ int main(int argc, char** argv)
 	ubuntu.hardware = false;
 	assert(ubuntu.Save(root, false).empty());
 	assert(loaded.Load(root, ubuntu.name));
-	args = loaded.Command(root, false);
+	args = loaded.Command(root, false, 32);
+	assert(cpus() == "2");
 	assert(has("q35") && has("tcg") && has("order=c") && has("-bios"));
 	assert(count(args.begin(), args.end(), "-drive") == 1);
 	// Preserve an older BIOS disk even when its size matches a new disk.
