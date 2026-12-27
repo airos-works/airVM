@@ -1,0 +1,20 @@
+#!/bin/bash
+# Run after a clean steam/build and test-kvm. Keep this base and its
+# corresponding sources together in a versioned airVM release.
+set -euo pipefail
+kernel=${AIRDROID_CACHE:-${AIROS_CACHE:-$HOME/.cache}/airdroid}/linux-6.18.52.tar.xz
+patches=${AIRDROID_SOURCE:?Set AIRDROID_SOURCE to the airDroid checkout}/kernel/patches
+echo "2b69564f7d4fea0c859b1959ba33709ee6e9139bd100e30a853b57159a8221b8  $kernel" | sha256sum -c -
+test -s source-files
+test -s kernel/.config
+qemu-img check blank.qcow2
+cp root/usr/share/doc/busybox-static/copyright BusyBox-copyright
+cp root/usr/share/common-licenses/GPL-2 GPL-2
+# No staging tree, client bootstrap, login data or writable disk.
+tar --owner=0 --group=0 -cf - vmlinuz system.sqfs blank.qcow2 busybox \
+    dev/usr/include dev/usr/share/doc BusyBox-copyright GPL-2 files.sha256 | \
+    zstd -T2 -1 -qo guest.tar.zst
+tar --owner=0 --group=0 -cf guest-sources.tar -T source-files \
+    files.sha256 source-files.sha256 kernel/.config \
+    -C "$(dirname "$kernel")" "$(basename "$kernel")" -C "$patches/.." patches
+sha256sum guest.tar.zst guest-sources.tar >SHA256SUMS

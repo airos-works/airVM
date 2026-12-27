@@ -2,11 +2,12 @@
 set -euo pipefail
 S=$(dirname "$(realpath "$0")")
 mkdir -p ram/{bin,dev,sys,proc,run,root,kit}
-cp /usr/bin/busybox ram/bin
+cp busybox ram/bin
 ln -sf busybox ram/bin/sh
 install -m755 "$S/guest/init" ram/
-install -m755 "$S/guest/"{start,session,audio} ram/kit/
+install -m755 "$S/guest/"{start,session,audio,bootstrap} ram/kit/
 cp "$S/guest/pulse.pa" ram/kit/
 cp bridge scanout ram/kit
-cp valve/usr/lib/steam/bootstrap*.tar.xz ram/kit/bootstrap.tar.xz
+# Never carry an installer over from a development build.
+rm -f ram/kit/bootstrap.tar.xz
 (cd ram; find . |cpio --quiet -H newc -o -R 0:0 | zstd -1 -fo ../boot.img)

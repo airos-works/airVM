@@ -1,9 +1,20 @@
 #!/bin/bash
 set -eu
-mkdir -p apt/{cache/archives/partial,lists/partial} debs
+mkdir -p apt/{cache/archives/partial,lists/partial} debs sources
 touch apt/status
-for suite in resolute resolute-updates resolute-security; do
-    echo "deb [arch=amd64,i386 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu $suite main universe"
+keys=/usr/share/keyrings/debian-archive-keyring.gpg
+if [[ ! -f $keys ]]; then
+    mkdir -p keyring
+    (cd keyring; apt-get download debian-archive-keyring
+     dpkg-deb -x debian-archive-keyring_*_all.deb .)
+    keys=$PWD/keyring$keys
+fi
+for suite in trixie trixie-updates trixie-security trixie-backports; do
+    repo=debian
+    if [[ $suite = trixie-security ]]; then repo=debian-security; fi
+    for kind in deb deb-src; do
+        echo "$kind [arch=amd64,i386 signed-by=$keys] https://deb.debian.org/$repo $suite main"
+    done
 done >apt/sources.list
 cat > apt.conf <<END
 APT::Architectures { "amd64"; "i386"; };
@@ -14,6 +25,8 @@ Dir::State::status "$PWD/apt/status";
 Dir::Cache "$PWD/apt/cache";
 Dir::Log "$PWD/apt";
 Acquire::Languages "none";
+Acquire::GzipIndexes "false";
+APT::Update::Error-Mode "any";
 #clear APT::Update::Post-Invoke;
 #clear APT::Update::Post-Invoke-Success;
 END

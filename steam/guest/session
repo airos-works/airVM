@@ -11,8 +11,17 @@ glxinfo -B | grep 'OpenGL renderer'
 export STEAMSCRIPT=$dir/steam.sh
 if [[ ! -x $dir/steam.sh ]]; then
     echo "Installing Steam"
-    mkdir -p "$dir" || exit 1
-    tar -xJf /opt/kit/bootstrap.tar.xz -C "$dir" || exit 1
+    /opt/kit/bootstrap &
+    setup=$!
+    while kill -0 "$setup" 2>/dev/null && [[ ! -e /tmp/quit ]]; do sleep .25; done
+    if [[ -e /tmp/quit ]]; then exit 0; fi
+    if ! wait "$setup"; then
+        xmessage -center -buttons Close 'Could not install Steam from Valve.
+Check your connection and disk space, then reopen airSteam.' &
+        alert=$!
+        while kill -0 "$alert" 2>/dev/null && [[ ! -e /tmp/quit ]]; do sleep .25; done
+        exit 1
+    fi
 else
     echo "Using installed client"
 fi

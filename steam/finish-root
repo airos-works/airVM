@@ -7,7 +7,7 @@ ln -sf /proc/self/mounts root/etc/mtab
 rmdir root/var/run
 ln -s /run root/var/run
 ln -sf /etc/machine-id root/var/lib/dbus/machine-id
-cp /usr/bin/busybox root/usr/local/bin/
+cp root/usr/bin/busybox busybox
 cp root/usr/share/base-passwd/passwd.master root/etc/passwd
 cp root/usr/share/base-passwd/group.master root/etc/group
 echo 'steam:x:1000:1000:Steam:/home/steam:/bin/bash' >>root/etc/passwd
@@ -22,4 +22,4 @@ ln -sf certs/ca-certificates.crt root/etc/ssl/cert.pem
 ln -sf /usr/share/zoneinfo/UTC root/etc/localtime
 if command -v glib-compile-schemas >/dev/null; then glib-compile-schemas root/usr/share/glib-2.0/schemas; fi
 localedef --no-archive -i en_US -f UTF-8 root/usr/lib/locale/en_US.utf8
-mksquashfs root system.sqfs -noappend -all-root -no-xattrs -comp zstd -Xcompression-level 5 -processors 6 -no-progress -e usr/share/man usr/share/doc
+mksquashfs root system.sqfs -noappend -all-root -no-xattrs -comp zstd -Xcompression-level 5 -processors 6 -no-progress -e usr/share/man

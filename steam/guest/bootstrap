@@ -1,0 +1,17 @@
+#!/bin/bash
+# Run as the Steam user, once per home disk. Only publish steam.sh
+# after the rest of the bootstrap has unpacked successfully.
+set -euo pipefail
+dir=$HOME/.local/share/Steam
+mkdir -p "$dir"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+url=https://repo.steampowered.com/steam/archive/stable/steam-launcher_1.0.0.87_amd64.deb
+curl --proto '=https' --fail --silent --show-error --location --retry 2 \
+    --connect-timeout 15 --max-time 180 -o launcher.deb "$url"
+echo '765aba9a0ed339a50226ceb614fcc9879a991ba184098bc8de920efb12c714a4  launcher.deb' | sha256sum -c -
+dpkg-deb -x launcher.deb .
+tar -xJf usr/lib/steam/bootstraplinux_ubuntu12_32.tar.xz -C "$dir" \
+    --transform='s,^steam\.sh$,steam.sh.new,'
+mv "$dir/steam.sh.new" "$dir/steam.sh"

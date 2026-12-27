@@ -32,8 +32,8 @@ if [[ ! -L /var/run ]]; then mount --bind /run /var/run; fi
 ln -sf /proc/self/fd /dev/fd
 chmod 1777 /tmp /dev/shm
 busybox hostname steamvm
-ln -s /usr/local/bin/busybox /usr/local/bin/hostname
-ln -s /usr/local/bin/busybox /usr/local/bin/which
+ln -s /usr/bin/busybox /usr/local/bin/hostname
+ln -s /usr/bin/busybox /usr/local/bin/which
 mount -t ext4 -o noatime /dev/vdb /home
 mkdir -p /home/steam
 chown 1000:1000 /home/steam /run/user/1000 /dev/dri/renderD128

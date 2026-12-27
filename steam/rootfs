@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the read-only Ubuntu disk outside the source tree.
+# Build the read-only Debian disk outside the source tree.
 set -euo pipefail
 S=$(dirname "$(realpath "$0")")
 bash "$S/apt-setup"
