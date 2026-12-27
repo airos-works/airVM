@@ -119,9 +119,18 @@ for node in /sys/class/virtio-ports/*; do
     esac
     chown 1000:1000 "/dev/${node##*/}"
 done
+if grep -qw airframes /proc/cmdline && [[ -x /opt/kit/scanout ]]; then
+    /opt/kit/scanout &
+    helper=$!
+    for i in {1..20}; do
+        [[ -S /run/airSteam-scanout ]] && break
+        sleep .01
+    done
+fi
 set +e
 setpriv --reuid=1000 --regid=1000 --clear-groups env HOME=/home/steam USER=steam LOGNAME=steam XDG_RUNTIME_DIR=/run/user/1000 LANG=en_US.UTF-8 dbus-run-session -- /opt/kit/session
 echo "session exit $?"
+if [[ -n ${helper:-} ]]; then kill "$helper" 2>/dev/null; fi
 pkill -TERM -u 1000
 sleep 1
 pkill -KILL -u 1000

@@ -15,14 +15,14 @@ trap cleanup EXIT
 mkdir "$testdir/ram"
 cp -a ram/{bin,dev,sys,proc,run,root,init} "$testdir/ram/"
 mkdir "$testdir/ram/kit"
-cp ram/kit/{bridge,start,audio,pulse.pa} "$testdir/ram/kit/"
+cp ram/kit/{bridge,start,scanout,audio,pulse.pa} "$testdir/ram/kit/"
 install -m755 "$S/test-session" "$testdir/ram/kit/session"
 (cd "$testdir/ram"; find . | cpio --quiet -H newc -o -R 0:0 | zstd -1 -qo ../test.img)
 # The socket is connected before boot, so the guest always has a reader.
 timeout 240 qemu-system-x86_64 -nodefaults -no-user-config -no-reboot -machine q35 \
     -cpu host -accel kvm -smp 4 -m 4096 -device virtio-gpu-pci,xres=1920,yres=1280 -display none \
     -serial file:"$testdir/log" -kernel vmlinuz -initrd "$testdir/test.img" \
-    -append 'console=ttyS0 quiet panic=1 baseline airscale=150' -device virtio-rng-pci \
+    -append 'console=ttyS0 quiet panic=1 baseline airframes airscale=150' -device virtio-rng-pci \
     -drive file=system.sqfs,if=virtio,format=raw,readonly=on \
     -drive file=blank.qcow2,if=virtio,format=qcow2,snapshot=on \
     -netdev user,id=net0,restrict=on -device virtio-net-pci,netdev=net0,romfile= \
@@ -54,7 +54,7 @@ native = (1920, 1280)
 requests = [(1536, 1024), (1280, 720), native]
 expected = [native, *requests, (1024, 768), native]
 modes = set()
-s.sendall(struct.pack("<4I", 9, 0, 0, 0))
+offered = rejected = False
 sizes = []
 counts = []
 colors = []
@@ -67,12 +67,28 @@ while header := stream.read(16):
         if not set(expected).issubset(modes):
             sys.exit(f"Missing modes in {modes}")
         continue
+    if kind == 12:
+        # Standard QEMU has no airDroid present socket. Check the Linux
+        # scanout lookup and emulate one failed host read. All following
+        # images must come through the original compressed transport.
+        if not offered or rejected or length != 4 or (width, height) != native:
+            sys.exit("Unexpected scanout request")
+        resource, = struct.unpack("<I", stream.read(4))
+        if not resource:
+            sys.exit("Invalid scanout resource")
+        print("Rejecting scanout resource", resource)
+        rejected = True
+        s.sendall(struct.pack("<4I", 13, 0, 0, 0))
+        continue
     if kind != 1 or (width, height) not in expected or length > 16 << 20:
         sys.exit("Invalid frame header")
     data = stream.read(length)
     pixels = ctypes.create_string_buffer(width * height * 4)
     if lz4.LZ4_decompress_safe(data, pixels, len(data), len(pixels)) != len(pixels):
         sys.exit("Invalid LZ4 frame")
+    if not offered:
+        offered = True
+        s.sendall(struct.pack("<4I", 9, 1, 0, 0))
     if not sizes or (width, height) != sizes[-1]:
         sizes.append((width, height))
         counts.append(0)
@@ -86,6 +102,8 @@ while header := stream.read(16):
         w, h = requests.pop(0)
         s.sendall(struct.pack("<4I", 10, w, h, 0))
 print("Frame counts by mode", list(zip(sizes, counts)))
+if not rejected:
+    sys.exit("Guest never sent a scanout resource")
 if sizes != expected or any(len(c) < 2 for c in colors):
     sys.exit("Expected color changes before, during and after resize")
 with open(sys.argv[2], "rb") as audio:

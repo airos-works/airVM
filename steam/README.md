@@ -54,23 +54,59 @@ checked. Steam installed Counter-Strike 2 and Linux Runtime 3.0. With
 an 8 GiB guest and 1920×1280 desktop, QEMU crashed in host graphics code
 after CS2 reached the menu. With a 6 GiB guest and 1280×854 desktop, the
 menu ran for five minutes. CS2 switched to a 1280×720 window and back to
-Fullscreen Windowed. To try this, set **View → Guest resolution** before
-launching the game. In CS2, select **Video → Windowed** and **16:9**.
-The X12 still had choppy sound and around ten visible menu updates per
-second. Gameplay, Proton, controllers and anti-cheat are unverified.
-There is no shared folder, controller forwarding,
+Fullscreen Windowed. Set **View → Guest resolution** before launching
+CS2. Changing the Linux desktop under an active borderless CS2 window
+stalled the game on the X12. For a 1280×720 window inside CS2, choose
+**Video → Windowed** and **16:9**. The game menu still showed only about
+eleven updates per second with direct capture. The previous build also
+stalled during a separate CS2 launch. Gameplay, Proton, controllers and
+anti-cheat are unverified. There is no shared folder, controller forwarding,
 clipboard or relative mouse capture. Choose windowed games where possible.
-The display samples at up to about 30 Hz. It uses XDamage, XShm and LZ4
-over a local virtio port, with periodic refresh for direct rendering.
-Vulkan runs through Venus with Mesa's software presentation copy for X11.
-The X12's default Vulkan presentation path gave stale frames. This extra
-copy and the CPU display path can limit performance.
+
+## Frame capture
+
+With airDroid QEMU, airSteam samples a changing display at about 60 Hz.
+The first frame travels over virtio as a compressed X11 image. When
+QEMU provides its local presentation socket, the viewer asks the guest
+for the current display resource. A small privileged helper queries the
+first DRM display controller and keeps the framebuffer alive while QEMU
+reads it into an air/OS area. The viewer chooses the destination and size.
+Steam and the X11 bridge remain unprivileged. The guest sends a resource
+ID per frame and waits for acknowledgement before releasing it. The
+framebuffer number can stay the same across a resize, so the helper looks
+up the underlying resource again for each capture.
+
+If direct capture is unavailable or fails, the bridge uses XShm and LZ4
+at about 30 Hz. Both paths use XDamage and periodic refresh. The viewer's
+capture rate is an upper bound on visible updates. Games can render much
+more slowly.
+
+Vulkan uses Venus with Mesa's software presentation copy for X11. The
+default presentation path gave stale frames or virtio GPU errors on the
+test machines. This VM uses virtual devices only. Its NVMM launcher sets
+`nopat` for the Linux guest because its virtual MTRRs are disabled and
+Linux otherwise treats cached shared GPU buffers as uncached. This
+uncached mapping slowed pixel reads on the X399. The setting does not affect
+air/OS. Reassess it before using a different hypervisor or physical device
+passthrough.
+
+A full-screen test texture with a frame number in two corners produced
+the following rates in the viewer, measured before drawing to the panel.
+These are synthetic transport results. Each desktop used its native mode
+for the last two columns.
+
+| Machine | 720p LZ4 | 720p direct | Native LZ4 | Native direct |
+| --- | ---: | ---: | ---: | ---: |
+| X12, 1920×1280 | 29 fps | 60 fps | 27 fps | 56 fps |
+| X399, 1920×1080 | 28 fps | 58 fps | 17 fps | 50 fps |
+
+## Audio
 
 Audio uses a separate virtio port so a slow video frame cannot block the
 audio reader. PulseAudio paces the 48 kHz stereo stream in the guest.
 The viewer buffers about 96 ms before starting or resuming playback.
-Update airSteam, run-vm and boot.img together when upgrading from a build
-that transported audio over the display port.
+Update airSteam, run-vm and boot.img together to get direct capture
+and separate audio transport.
 
 ## Build locally
 
@@ -79,8 +115,8 @@ directory with several GiB free and a filesystem that supports sparse files.
 The scripts use the Ubuntu archive keyring, apt, Python 3, curl, dpkg-deb,
 GCC, make, static BusyBox at /usr/bin/busybox, locales, glib-compile-schemas,
 cpio, zstd, squashfs-tools, e2fsprogs, qemu-utils and the runtime libraries
-for X11, Xext, Xtst, Xdamage, Xrandr and LZ4. The build downloads development headers
-into its own directory. It uses signed Ubuntu release, updates and security
+for X11, Xext, Xtst, Xdamage, Xrandr, libdrm and LZ4. The build downloads development
+headers into its own directory. It uses signed Ubuntu release, updates and security
 indices with SHA-256 package verification. It extracts a minimal root
 filesystem without running package post-install scripts. Rebuild the
 read-only disk periodically for OS updates.
@@ -106,7 +142,8 @@ cd build/steam
 
 The optional test additionally needs KVM access and qemu-system-x86_64.
 It boots a temporary initrd, restricts networking, uses a disposable disk
-overlay and changes an X11 window and its background. It decodes the actual
+overlay and changes an X11 window and its background. It requests a real
+scanout resource, simulates a failed read, then decodes the fallback
 frame stream across viewer requests and guest-initiated mode changes.
 It also checks the received bytes from a one-second PCM signal on the
 audio port. The test never opens Steam.

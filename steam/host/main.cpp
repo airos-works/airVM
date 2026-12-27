@@ -322,10 +322,10 @@ public:
         resolutions->SetEnabled(resolutions->CountItems() > 0);
         MarkResolution();
     }
-    void NoteFrame(int w, int h)
+    void NoteFrame(int w, int h, bool direct)
     {
         if (guestWidth == w && guestHeight == h) return;
-        if (!guestWidth) event(Modes);
+        if (!guestWidth) event(Modes,direct);
         guestWidth = w;
         guestHeight = h;
         MarkResolution();
@@ -390,7 +390,7 @@ public:
     }
 };
 
-static int connectPort(const char* socketPath)
+static int connectPort(const char* socketPath, bool wait = true)
 {
     sockaddr_un addr{};
     addr.sun_family = AF_UNIX;
@@ -402,6 +402,7 @@ static int connectPort(const char* socketPath)
         if (fd>=0 && !connect(fd,(sockaddr*)&addr,sizeof(addr))) break;
         if (fd>=0) close(fd);
         fd=-1;
+        if (!wait) break;
         snooze(100000);
     }
     return fd;
@@ -429,7 +430,42 @@ static void playAudio(const char* path)
     close(fd);
 }
 
-static void display(Window* win, const char* socketPath)
+// airDroid QEMU's AIRDROID_PRESENT_SOCKET protocol. The guest supplies
+// only a resource ID and dimensions. The area, byte offset and pitch are
+// chosen here, never by the guest. Reuse the area across mode switches.
+class ScanoutReader {
+    int fd = -1;
+    area_id area = -1;
+    void* pixels = nullptr;
+public:
+    ~ScanoutReader()
+    {
+        if (fd >= 0) close(fd);
+        if (area >= 0) delete_area(area);
+    }
+    bool Open(const char* path)
+    {
+        fd = connectPort(path,false);
+        if (fd < 0) return false;
+        area = create_area("airSteam scanout",&pixels,B_ANY_ADDRESS,
+            MaxWidth*MaxHeight*4,B_NO_LOCK,B_READ_AREA|B_WRITE_AREA|B_CLONEABLE_AREA);
+        return area >= 0;
+    }
+    bool Read(uint32 resource, BBitmap& bitmap)
+    {
+        uint32 w = bitmap.Bounds().IntegerWidth()+1;
+        uint32 h = bitmap.Bounds().IntegerHeight()+1;
+        // resource, x, y, width, height, area, offset, stride, flags
+        uint32 req[] = {resource,0,0,w,h,(uint32)area,0,w*4,0};
+        int32 status;
+        if (send(fd,req,sizeof(req),0) != sizeof(req)
+            || !readAll(fd,&status,sizeof(status)) || status != 0) return false;
+        memcpy(bitmap.Bits(),pixels,w*h*4);
+        return true;
+    }
+};
+
+static void display(Window* win, const char* socketPath, const char* gpuPath)
 {
     int fd = connectPort(socketPath);
     if (fd<0) return;
@@ -437,6 +473,8 @@ static void display(Window* win, const char* socketPath)
     if (stopping) event(Stop);
     std::unique_ptr<BBitmap> next;
     std::vector<char> buf;
+    ScanoutReader gpu;
+    bool direct = false;
     Packet p;
     while (readAll(fd,&p,sizeof(p))) {
         if (p.type==Installing && p.bytes==0) {
@@ -458,18 +496,33 @@ static void display(Window* win, const char* socketPath)
             win->Unlock();
             continue;
         }
-        if (p.bytes==0 || p.bytes>16*1024*1024) break;
-        buf.resize(p.bytes);
-        if (!readAll(fd,buf.data(),p.bytes)) break;
-        if (p.type!=Image || p.a<320 || p.b<200 || p.a>MaxWidth || p.b>MaxHeight) break;
+        if (p.a<320 || p.b<200 || p.a>MaxWidth || p.b>MaxHeight) break;
+        uint32 resource = 0;
+        if (p.type==ScanoutImage) {
+            if (!direct || p.bytes!=sizeof(resource)
+                || !readAll(fd,&resource,sizeof(resource)) || !resource) break;
+        } else {
+            if (p.type!=Image || !p.bytes || p.bytes>16*1024*1024) break;
+            buf.resize(p.bytes);
+            if (!readAll(fd,buf.data(),p.bytes)) break;
+        }
         BRect rect(0,0,p.a-1,p.b-1);
         if (!next || next->Bounds()!=rect) next.reset(new BBitmap(rect,B_RGB32));
         if (!next->IsValid() || next->BytesPerRow()!=p.a*4) break;
-        if (LZ4_decompress_safe(buf.data(),(char*)next->Bits(),p.bytes,next->BitsLength())
+        if (resource) {
+            direct = gpu.Read(resource,*next);
+            event(FrameDone,direct);
+            if (!direct) {
+                fprintf(stderr,"airSteam: scanout failed, using X11 capture\n");
+                continue;
+            }
+        } else if (LZ4_decompress_safe(buf.data(),(char*)next->Bits(),p.bytes,next->BitsLength())
             != (int)next->BitsLength()) break;
+        // QEMU has initialized the GPU by the time the first image arrives.
+        if (!receivedFrame) direct = gpu.Open(gpuPath);
         if (!win->Lock()) break;
         receivedFrame=true;
-        win->NoteFrame(p.a,p.b);
+        win->NoteFrame(p.a,p.b,direct);
         win->view->Present(next);
         win->Unlock();
     }
@@ -527,7 +580,8 @@ int main()
     win->Show();
     BPath audioPath(dir,"display.audio");
     std::thread sound(playAudio,audioPath.Path());
-    std::thread receiver(display,win,path.Path());
+    BPath gpuPath(dir,"display.gpu");
+    std::thread receiver(display,win,path.Path(),gpuPath.Path());
     int status=0;
     std::thread waiter([&] {
         while (waitpid(pid,&status,0)<0 && errno==EINTR) {}
@@ -544,6 +598,7 @@ int main()
     });
     app.Run();
     waiter.join();
+    unlink(gpuPath.Path());
     unlink(audioPath.Path());
     unlink(path.Path());
     rmdir(dir);

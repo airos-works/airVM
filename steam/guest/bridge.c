@@ -1,4 +1,4 @@
-// One local virtio port for compressed X11 frames and input.
+// Exchange scanout IDs or compressed X11 frames and input over virtio.
 #include "../wire.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -14,11 +14,37 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/shm.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
 
 static int channel;
 static int panel_width, panel_height;
+static int scanout = -1, pending;
+
+static int connect_scanout(void)
+{
+    struct sockaddr_un addr = {.sun_family=AF_UNIX, .sun_path=ScanoutSocket};
+    int fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+    if (fd < 0) return -1;
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) return fd;
+    close(fd);
+    return -1;
+}
+
+static uint32_t current_resource(int w, int h)
+{
+    struct Scanout frame;
+    if (send(scanout, "?", 1, MSG_NOSIGNAL) != 1
+        || read(scanout, &frame, sizeof(frame)) != sizeof(frame)) {
+        close(scanout);
+        scanout = -1;
+        return 0;
+    }
+    if (frame.width != (uint32_t)w || frame.height != (uint32_t)h) return 0;
+    return frame.resource;
+}
 
 static int send_all(const void *data, size_t len)
 {
@@ -84,7 +110,18 @@ static int input(Display *d)
     if (used != sizeof(p)) return 1;
     used = 0;
     switch (p.type) {
-        case Modes: return modes(d,0,0,0);
+        case Modes:
+            // The first image always uses the original protocol. A viewer
+            // with QEMU presentation support opts in with its mode query.
+            if (p.a && scanout < 0) scanout = connect_scanout();
+            return modes(d,0,0,0);
+        case FrameDone:
+            pending = 0;
+            if (!p.a && scanout >= 0) {
+                close(scanout);
+                scanout = -1;
+            }
+            break;
         case Resize: return modes(d,p.a,p.b,1);
         case Pointer:
             XTestFakeMotionEvent(d, 0, p.a, p.b, CurrentTime);
@@ -149,16 +186,16 @@ int main(int argc, char **argv)
     Damage damage = XDamageQueryExtension(d, &base, &error)
         ? XDamageCreate(d, DefaultRootWindow(d), XDamageReportNonEmpty) : None;
     long long next = 0, refresh = 0;
-    int first = 1, recovering = 0;
+    int first = 1, recovering = 0, direct = 0;
 
     for (;;) {
         long long t = now_ms();
-        int ret = poll(&events, 1, t < next ? (int)(next-t) : 0);
+        int ret = poll(&events, 1, pending ? -1 : (t < next ? (int)(next-t) : 0));
         if (ret < 0 && errno == EINTR) continue;
         if (ret < 0 || (events.revents && !input(d))) break;
         t = now_ms();
-        if (t < next) continue;
-        next = t + 33;
+        if (pending || t < next) continue;
+        next = t + (scanout >= 0 ? 16 : 33);
         // Avoid GPU readback on every tick while idle. Periodically sample
         // even without damage events for direct rendering clients.
         XEvent ev;
@@ -210,15 +247,27 @@ int main(int argc, char **argv)
             shmctl(shm.shmid, IPC_RMID, NULL);
             fprintf(stderr, "Display ready %dx%d\n",w,h);
         }
+        if (scanout >= 0) {
+            uint32_t resource = current_resource(w,h);
+            if (resource) {
+                struct Packet packet = {ScanoutImage,w,h,sizeof(resource)};
+                if (!send_packet(packet,&resource)) break;
+                pending = 1;
+                // The next fallback image must repaint even if it matches
+                // the last compressed image from before direct capture.
+                direct = 1;
+                continue;
+            }
+        }
         grab_failed = 0;
         if (!XShmGetImage(d, root, im, 0, 0, AllPlanes) || grab_failed) {
             if (grab_failed) continue;
             break;
         }
-        if (!first && !memcmp(prev, im->data, size)) continue;
+        if (!first && !direct && !memcmp(prev, im->data, size)) continue;
         // Keep the native startup message visible until a window appears.
         if (first && !memcmp(im->data, im->data + 4, size - 4)) continue;
-        first = 0;
+        first = direct = 0;
         memcpy(prev, im->data, size);
         int n = LZ4_compress_default(im->data, compressed, size, bound);
         if (n <= 0 || !send_packet((struct Packet){Image,w,h,n},compressed)) break;

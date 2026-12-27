@@ -3,3 +3,4 @@ set -eu
 S=$(dirname "$(realpath "$0")")
 gcc -Idev/usr/include -O2 -Wall -Wextra "$S/guest/bridge.c" -o bridge \
     -l:libXrandr.so.2 -l:libXdamage.so.1 -l:libXtst.so.6 -l:libXext.so.6 -l:libX11.so.6 -l:liblz4.so.1
+gcc -Idev/usr/include -Idev/usr/include/libdrm -O2 -Wall -Wextra "$S/guest/scanout.c" -o scanout -l:libdrm.so.2
