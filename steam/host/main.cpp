@@ -2,7 +2,11 @@
 #include <Alert.h>
 #include <Application.h>
 #include <Bitmap.h>
+#include <Menu.h>
+#include <MenuBar.h>
+#include <MenuItem.h>
 #include <Message.h>
+#include <OS.h>
 #include <Path.h>
 #include <Screen.h>
 #include <SoundPlayer.h>
@@ -99,38 +103,62 @@ static int xKey(int raw)
     return raw > 0 && raw < (int)sizeof(codes) ? codes[raw]+8 : 0;
 }
 
+static constexpr uint32 kFullScreen = 'aFul';
+static constexpr uint32 kResolution = 'aRes';
+// B_DEVICE_PIXEL_BITMAP on air/OS. Older build sysroots lack this name.
+static constexpr uint32 kDevicePixelBitmap = 0x1000;
+
 class Desktop : public BView {
     std::unique_ptr<BBitmap> picture;
     uint32 buttons = 0;
 public:
     bool installing = false;
+    int panelWidth = 0, panelHeight = 0;
     Desktop(BRect bounds) : BView(bounds,"Steam",B_FOLLOW_ALL,B_WILL_DRAW|B_FRAME_EVENTS)
     {
         SetViewColor(B_TRANSPARENT_COLOR);
     }
-    void Frame(std::unique_ptr<BBitmap>& next)
+    void Present(std::unique_ptr<BBitmap>& next)
     {
         picture.swap(next);
-        Draw(Bounds());
-        Sync();
+        Draw(Bounds()); // DrawBitmap synchronizes before we reuse the buffer.
     }
     BRect destination() const
     {
-        BRect src = picture->Bounds(), dst = Bounds();
-        float scale = std::min(dst.Width()/src.Width(),dst.Height()/src.Height());
-        float x = (dst.Width()-src.Width()*scale)/2;
-        float y = (dst.Height()-src.Height()*scale)/2;
-        return dst.InsetByCopy(x,y);
+        // BRect includes both endpoints. Align the picture and the bars to
+        // whole pixels so a 1280x768 image fits a 1280x768 view exactly.
+        int w = Bounds().IntegerWidth()+1, h = Bounds().IntegerHeight()+1;
+        int sw = picture->Bounds().IntegerWidth()+1;
+        int sh = picture->Bounds().IntegerHeight()+1;
+        int width = std::min(w,(h*sw+sh/2)/sh);
+        int height = std::min(h,(w*sh+sw/2)/sw);
+        int x = (w-width)/2, y = (h-height)/2;
+        return BRect(x,y,x+width-1,y+height-1);
     }
     void Draw(BRect) override
     {
         if (picture && !stopping) {
             BRect dest = destination();
-            if (dest != Bounds()) {
+            BRect bounds = Bounds();
+            // The compositor can present between a fill and the scaled blit.
+            // Never erase the previous picture while rendering the next one.
+            if (dest != bounds) {
                 SetHighColor(0,0,0);
-                FillRect(Bounds());
+                if (dest.top > 0)
+                    FillRect(BRect(0,0,bounds.right,dest.top-1));
+                if (dest.bottom < bounds.bottom)
+                    FillRect(BRect(0,dest.bottom+1,bounds.right,bounds.bottom));
+                if (dest.left > 0)
+                    FillRect(BRect(0,dest.top,dest.left-1,dest.bottom));
+                if (dest.right < bounds.right)
+                    FillRect(BRect(dest.right+1,dest.top,bounds.right,dest.bottom));
             }
-            DrawBitmap(picture.get(),picture->Bounds(),dest);
+            const BRect src = picture->Bounds();
+            // At fractional desktop scales, bypass the logical pixel grid
+            // when the full-screen framebuffer matches the physical panel.
+            bool native = src.IntegerWidth()+1 == panelWidth
+                && src.IntegerHeight()+1 == panelHeight && dest == bounds;
+            DrawBitmap(picture.get(),src,dest,native ? kDevicePixelBitmap : 0);
             return;
         }
         SetHighColor(ui_color(B_PANEL_BACKGROUND_COLOR));
@@ -154,6 +182,7 @@ public:
         if (!picture) return;
         auto size = picture->Bounds();
         BRect dest = destination();
+        if (!buttons && !dest.Contains(p)) return;
         event(Pointer, std::clamp((p.x - dest.left) / dest.Width(),0.f,1.f)*size.Width(),
             std::clamp((p.y - dest.top) / dest.Height(),0.f,1.f)*size.Height());
     }
@@ -166,8 +195,17 @@ public:
             if ((mask ^ buttons) & (1<<i)) event(Button,map[i],!!(mask & (1<<i)));
         buttons = mask;
     }
-    void MouseDown(BPoint p) override { SetMouseEventMask(B_POINTER_EVENTS); Click(p); }
-    void MouseUp(BPoint p) override { Click(p); }
+    void MouseDown(BPoint p) override
+    {
+        if (!picture || !destination().Contains(p)) {
+            if (Window()->CurrentMessage()->GetInt32("clicks",0)==2)
+                Window()->PostMessage(kFullScreen);
+            return;
+        }
+        SetMouseEventMask(B_POINTER_EVENTS);
+        Click(p);
+    }
+    void MouseUp(BPoint p) override { if (buttons) Click(p); }
     void WindowActivated(bool active) override
     {
         if (!active) { event(Reset); buttons=0; }
@@ -175,25 +213,144 @@ public:
 };
 
 class Window : public BWindow {
+    BMenuBar* menu;
+    BMenu* resolutions;
+    int guestWidth = 0, guestHeight = 0;
+
+    BRect savedFrame;
+    bool fullScreen = false;
+    bool f11Held = false;
+
+    void MarkResolution()
+    {
+        for (int32 i=0; i<resolutions->CountItems(); i++) {
+            BMenuItem* item = resolutions->ItemAt(i);
+            BMessage* m = item->Message();
+            item->SetMarked(m->GetInt32("width",0) == guestWidth
+                && m->GetInt32("height",0) == guestHeight);
+        }
+    }
+
+    void LayoutDesktop()
+    {
+        BRect frame = Bounds();
+        if (!fullScreen) frame.top = menu->Frame().bottom+1;
+        view->MoveTo(frame.LeftTop());
+        view->ResizeTo(frame.Width(),frame.Height());
+    }
+    void ToggleFullScreen()
+    {
+        if (stopping) return;
+        BRect frame;
+        if (fullScreen) {
+            SetFlags(Flags() & ~(B_NOT_RESIZABLE | B_NOT_MOVABLE));
+            SetLook(B_TITLED_WINDOW_LOOK);
+            menu->Show();
+            frame = savedFrame;
+        } else {
+            savedFrame = Frame();
+            menu->Hide();
+            SetLook(B_NO_BORDER_WINDOW_LOOK);
+            SetFlags(Flags() | B_NOT_RESIZABLE | B_NOT_MOVABLE);
+            frame = BScreen(this).Frame();
+        }
+        fullScreen = !fullScreen;
+        display_mode mode{};
+        if (fullScreen && BScreen(this).GetMode(&mode) == B_OK) {
+            view->panelWidth = mode.virtual_width;
+            view->panelHeight = mode.virtual_height;
+        } else {
+            view->panelWidth = view->panelHeight = 0;
+        }
+        MoveTo(frame.LeftTop());
+        ResizeTo(frame.Width(),frame.Height());
+        LayoutDesktop();
+        view->MakeFocus();
+        view->Invalidate();
+    }
 public:
     Desktop* view;
     Window() : BWindow(BRect(0,0,1099,659),"airSteam",B_TITLED_WINDOW,
-        B_ASYNCHRONOUS_CONTROLS | B_NOT_ZOOMABLE | B_AUTO_UPDATE_SIZE_LIMITS)
+        B_ASYNCHRONOUS_CONTROLS)
     {
         auto r = BScreen(this).Frame();
         float width = std::min({1280.f,r.Width()*.86f,r.Height()*1.4f});
-        ResizeTo(width-1,width*.6f-1);
+        menu = new BMenuBar(BRect(0,0,Bounds().right,0),"menu");
+        auto* options = new BMenu("View");
+        options->AddItem(new BMenuItem("Full screen (F11)",new BMessage(kFullScreen)));
+        resolutions = new BMenu("Guest resolution");
+        resolutions->SetEnabled(false);
+        options->AddItem(resolutions);
+        menu->AddItem(options);
+        AddChild(menu);
+        float height = std::min(r.Height()*.86f,width*(r.Height()+1)/(r.Width()+1));
+        ResizeTo(width-1,height+menu->Frame().Height());
         SetSizeLimits(480,4096,288,2458);
         CenterOnScreen();
         AddChild(view = new Desktop(Bounds()));
+        LayoutDesktop();
         view->MakeFocus();
+    }
+    void SetModes(const char* data, size_t bytes)
+    {
+        if (resolutions->CountItems() != 0) return;
+        std::vector<DisplaySize> modes(bytes/sizeof(DisplaySize));
+        if (bytes) memcpy(modes.data(),data,bytes);
+        std::sort(modes.begin(),modes.end(),[](DisplaySize a, DisplaySize b) {
+            return a.width != b.width ? a.width > b.width : a.height > b.height;
+        });
+        for (auto size : modes) {
+            if (size.width < 640 || size.height < 480
+                || size.width > MaxWidth || size.height > MaxHeight) continue;
+            char label[48];
+            snprintf(label,sizeof(label),"%d × %d",size.width,size.height);
+            auto* request = new BMessage(kResolution);
+            request->AddInt32("width",size.width);
+            request->AddInt32("height",size.height);
+            auto* item = new BMenuItem(label,request);
+            resolutions->AddItem(item);
+            item->SetTarget(this);
+        }
+        resolutions->SetEnabled(resolutions->CountItems() > 0);
+        MarkResolution();
+    }
+    void NoteFrame(int w, int h)
+    {
+        if (guestWidth == w && guestHeight == h) return;
+        if (!guestWidth) event(Modes);
+        guestWidth = w;
+        guestHeight = h;
+        MarkResolution();
+    }
+    void Zoom(BPoint,float,float) override { PostMessage(kFullScreen); }
+    void WindowActivated(bool active) override
+    {
+        if (!active) f11Held = false;
+        BWindow::WindowActivated(active);
+    }
+    void MessageReceived(BMessage* m) override
+    {
+        if (m->what == kFullScreen) ToggleFullScreen();
+        else if (m->what == kResolution)
+            event(Resize,m->GetInt32("width",0),m->GetInt32("height",0));
+        else if (m->what == ResizeFailed)
+            (new BAlert("airSteam","The guest could not switch to that resolution.",
+                "Close"))->Go(nullptr);
+        else BWindow::MessageReceived(m);
     }
     void DispatchMessage(BMessage* m, BHandler* target) override
     {
         switch (m->what) {
             case B_UNMAPPED_KEY_DOWN: case B_UNMAPPED_KEY_UP:
             case B_KEY_DOWN: case B_KEY_UP: {
-                int k=xKey(m->GetInt32("key",0));
+                int raw = m->GetInt32("key",0);
+                if (raw == B_F11_KEY) {
+                    bool down = m->what == B_KEY_DOWN || m->what == B_UNMAPPED_KEY_DOWN;
+                    if (down && !f11Held) PostMessage(kFullScreen);
+                    f11Held = down;
+                    return;
+                }
+                int k=xKey(raw);
                 if (k) event(Key,k,m->what==B_KEY_DOWN || m->what==B_UNMAPPED_KEY_DOWN);
                 return;
             }
@@ -255,6 +412,18 @@ static void display(Window* win, const char* socketPath)
             win->Unlock();
             continue;
         }
+        if (p.type==ResizeFailed && !p.bytes) {
+            win->PostMessage(ResizeFailed);
+            continue;
+        }
+        if (p.type==Modes) {
+            if (p.bytes > MaxModes*sizeof(DisplaySize) || p.bytes%sizeof(DisplaySize)) break;
+            buf.resize(p.bytes);
+            if (!readAll(fd,buf.data(),p.bytes) || !win->Lock()) break;
+            win->SetModes(buf.data(),buf.size());
+            win->Unlock();
+            continue;
+        }
         if (p.bytes==0 || p.bytes>16*1024*1024) break;
         buf.resize(p.bytes);
         if (!readAll(fd,buf.data(),p.bytes)) break;
@@ -268,7 +437,7 @@ static void display(Window* win, const char* socketPath)
             audio.put(buf.data(),p.bytes);
             continue;
         }
-        if (p.type!=Image || p.a<320 || p.b<200 || p.a>2560 || p.b>1600) break;
+        if (p.type!=Image || p.a<320 || p.b<200 || p.a>MaxWidth || p.b>MaxHeight) break;
         BRect rect(0,0,p.a-1,p.b-1);
         if (!next || next->Bounds()!=rect) next.reset(new BBitmap(rect,B_RGB32));
         if (!next->IsValid() || next->BytesPerRow()!=p.a*4) break;
@@ -276,7 +445,8 @@ static void display(Window* win, const char* socketPath)
             != (int)next->BitsLength()) break;
         if (!win->Lock()) break;
         receivedFrame=true;
-        win->view->Frame(next);
+        win->NoteFrame(p.a,p.b);
+        win->view->Present(next);
         win->Unlock();
     }
     channel=-1;
@@ -315,11 +485,16 @@ int main()
     char dir[]="/tmp/airSteam-XXXXXX";
     if (!mkdtemp(dir)) return 1;
     BPath path(dir,"display");
+    // Leave room for the host and renderer. A nominal 16 GiB machine
+    // reports less physical memory after firmware reservations.
+    system_info info{};
+    const char* memory = get_system_info(&info) == B_OK
+        && info.max_pages * B_PAGE_SIZE >= (15ULL << 30) ? "8192" : "6144";
     pid_t pid=fork();
     if (!pid) {
         int log=open("qemu.log",O_CREAT|O_TRUNC|O_WRONLY,0600);
         if (log>=0) {dup2(log,1);dup2(log,2);close(log);}
-        execl("./run-vm","./run-vm",path.Path(),(char*)nullptr);
+        execl("./run-vm","./run-vm",path.Path(),memory,(char*)nullptr);
         _exit(127);
     }
     if (pid<0) { rmdir(dir); return 1; }

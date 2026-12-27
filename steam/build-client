@@ -3,10 +3,10 @@
 set -euo pipefail
 S=$(dirname "$(realpath "$0")")
 mkdir -p dev
-if [[ ! -e dev/usr/include/X11/extensions/Xdamage.h ]]; then
+if [[ ! -e dev/usr/include/X11/extensions/Xdamage.h || ! -e dev/usr/include/X11/extensions/Xrandr.h || ! -e dev/usr/include/X11/extensions/Xrender.h ]]; then
     (cd dev
     apt-get -c ../apt.conf download libx11-dev libxext-dev libxtst-dev libxi-dev libxfixes-dev \
-        libxdamage-dev x11proto-dev liblz4-dev
+        libxdamage-dev libxrandr-dev libxrender-dev x11proto-dev liblz4-dev
     for deb in *.deb; do dpkg-deb -x "$deb" .; done)
 fi
 if [[ ! -f steam.deb ]]; then

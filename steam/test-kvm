@@ -20,9 +20,9 @@ install -m755 "$S/test-session" "$testdir/ram/kit/session"
 (cd "$testdir/ram"; find . | cpio --quiet -H newc -o -R 0:0 | zstd -1 -qo ../test.img)
 # The socket is connected before boot, so the guest always has a reader.
 timeout 240 qemu-system-x86_64 -nodefaults -no-user-config -no-reboot -machine q35 \
-    -cpu host -accel kvm -smp 4 -m 4096 -device virtio-gpu-pci -display none \
+    -cpu host -accel kvm -smp 4 -m 4096 -device virtio-gpu-pci,xres=1920,yres=1280 -display none \
     -serial file:"$testdir/log" -kernel vmlinuz -initrd "$testdir/test.img" \
-    -append 'console=ttyS0 quiet panic=1 baseline' -device virtio-rng-pci \
+    -append 'console=ttyS0 quiet panic=1 baseline airscale=150' -device virtio-rng-pci \
     -drive file=system.sqfs,if=virtio,format=raw,readonly=on \
     -drive file=blank.qcow2,if=virtio,format=qcow2,snapshot=on \
     -netdev user,id=net0,restrict=on -device virtio-net-pci,netdev=net0,romfile= \
@@ -46,6 +46,13 @@ for i in range(100):
     except FileNotFoundError:
         time.sleep(.1)
 stream = s.makefile("rb")
+# First exercise the two viewer requests. Then the guest itself changes
+# mode twice, as an exclusive full-screen game might do.
+native = (1920, 1280)
+requests = [(1536, 1024), (1280, 720), native]
+expected = [native, *requests, (1024, 768), native]
+modes = set()
+s.sendall(struct.pack("<4I", 9, 0, 0, 0))
 sizes = []
 counts = []
 colors = []
@@ -53,23 +60,35 @@ while header := stream.read(16):
     kind, width, height, length = struct.unpack("<4I", header)
     if kind == 8 and not length:
         continue
-    if kind != 1 or (width, height) not in ((1280, 768), (1024, 768)) or length > 4 << 20:
+    if kind == 9 and 0 < length <= 64 * 8:
+        modes = set(struct.iter_unpack("<II", stream.read(length)))
+        if not set(expected).issubset(modes):
+            sys.exit(f"Missing modes in {modes}")
+        continue
+    if kind != 1 or (width, height) not in expected or length > 16 << 20:
         sys.exit("Invalid frame header")
     data = stream.read(length)
     pixels = ctypes.create_string_buffer(width * height * 4)
     if lz4.LZ4_decompress_safe(data, pixels, len(data), len(pixels)) != len(pixels):
         sys.exit("Invalid LZ4 frame")
-    if not sizes or width != sizes[-1]:
-        sizes.append(width)
+    if not sizes or (width, height) != sizes[-1]:
+        sizes.append((width, height))
         counts.append(0)
         colors.append(set())
     counts[-1] += 1
     colors[-1].add(pixels[-4:-1])
-print("Frame counts by width", list(zip(sizes, counts)))
-if sizes != [1280, 1024, 1280] or any(len(c) < 2 for c in colors):
+    # Only advance when the guest has completed its red/green/blue cycle.
+    # Earlier frames may still show the previous mode's background.
+    if (modes and requests and len(sizes) + len(requests) == 4
+            and b"\0\0\xff" in colors[-1] and pixels[-4:-1] == b"\xff\0\0"):
+        w, h = requests.pop(0)
+        s.sendall(struct.pack("<4I", 10, w, h, 0))
+print("Frame counts by mode", list(zip(sizes, counts)))
+if sizes != expected or any(len(c) < 2 for c in colors):
     sys.exit("Expected color changes before, during and after resize")
 PY
 wait "$pid"
 pid=
+grep -q 'Steam UI scale 1.50' "$testdir/log"
 grep -q 'Resolution test complete' "$testdir/log"
 grep -q 'Power down' "$testdir/log"

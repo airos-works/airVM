@@ -64,7 +64,40 @@ for i in {1..100}; do
     sleep .1
 done
 xdpyinfo >/dev/null || { tail -20 /tmp/xstdout; exit 1; }
-xrandr -s 1280x768 || xrandr -s 1024x768
+# Let QEMU's EDID select the physical panel mode. Include common game
+# resolutions that are absent from virtio's default EDID on 3:2 panels.
+output=$(xrandr --query | awk '$2=="connected" {print $1;exit}')
+xrandr --output "$output" --preferred || xrandr -s 1280x768 || xrandr -s 1024x768
+read -r width height < <(xdpyinfo | awk '/dimensions:/ {sub(/x/," ",$2);print $2}')
+echo "Desktop ${width}x${height}"
+add_mode() {
+    local name=$1
+    shift
+    (( $2 <= width && $6 <= height )) || return 0
+    xrandr --newmode "$name" "$@" -hsync +vsync 2>/dev/null || true
+    xrandr --addmode "$output" "$name" 2>/dev/null || true
+}
+# VESA CVT 60 Hz timings.
+add_mode 1280x720 74.50 1280 1344 1472 1664 720 723 728 748
+add_mode 1280x800 83.50 1280 1352 1480 1680 800 803 809 831
+add_mode 1600x900 118.25 1600 1688 1856 2112 900 903 908 934
+if ((width*2 == height*3)); then
+    add_mode 1280x854 89.25 1280 1352 1480 1680 854 857 867 887
+    add_mode 1536x1024 130.50 1536 1632 1792 2048 1024 1027 1037 1063
+    add_mode 1680x1120 157.00 1680 1792 1968 2256 1120 1123 1133 1162
+fi
+# Scale Steam's desktop web UI independently from a game's render size.
+# Keep enough logical space for Steam even on a small desktop.
+for arg in $(cat /proc/cmdline); do
+    if [[ $arg =~ ^airscale=(125|150|175|200|225|250)$ ]]; then
+        scale=${arg#*=}
+        if ((width*100 >= 1100*scale && height*100 >= 720*scale)); then
+            printf -v STEAM_FORCE_DESKTOPUI_SCALING '%d.%02d' "$((scale/100))" "$((scale%100))"
+            export STEAM_FORCE_DESKTOPUI_SCALING
+            echo "Steam UI scale $STEAM_FORCE_DESKTOPUI_SCALING"
+        fi
+    fi
+done
 xset s off
 xset -dpms || true
 xsetroot -solid '#152333'

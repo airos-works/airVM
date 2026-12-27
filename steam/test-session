@@ -6,8 +6,18 @@ bridge=$!
 sleep 1
 # Vary an X11 window and the background without requiring a GPU or shader
 # compiler in the test environment. The receiver verifies actual pixels.
-for mode in 1280x768 1024x768 1280x768; do
-    xrandr -s "$mode"
+for mode in 1920x1280 1536x1024 1280x720 1920x1280 game restore; do
+    case $mode in
+        game) xrandr -s 1024x768 ;;
+        restore) xrandr -s 1920x1280 ;;
+        *)
+            for i in {1..50}; do
+                xdpyinfo | grep -q "dimensions: *$mode " && break
+                sleep .1
+            done
+            xdpyinfo | grep -q "dimensions: *$mode "
+            ;;
+    esac
     xmessage -geometry 320x160+12+12 "$mode" &
     window=$!
     for color in red green blue; do

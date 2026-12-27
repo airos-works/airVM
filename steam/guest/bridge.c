@@ -5,6 +5,7 @@
 #include <X11/extensions/XShm.h>
 #include <X11/extensions/XTest.h>
 #include <X11/extensions/Xdamage.h>
+#include <X11/extensions/Xrandr.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <lz4.h>
@@ -17,6 +18,7 @@
 #include <unistd.h>
 
 static int channel;
+static int panel_width, panel_height;
 
 static int send_all(const void *data, size_t len)
 {
@@ -42,6 +44,35 @@ static long long now_ms(void)
     return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
+// Query the live X server on each request. RandR indexes can change when
+// a game switches modes, so never trust a cached index from the viewer.
+static int modes(Display *d, int width, int height, int change)
+{
+    Window root = DefaultRootWindow(d);
+    XRRScreenConfiguration *config = XRRGetScreenInfo(d, root);
+    struct DisplaySize list[MaxModes];
+    int count = 0, changed = 0;
+    if (config) {
+        int n;
+        XRRScreenSize *sizes = XRRConfigSizes(config, &n);
+        for (int i=0; i<n; ++i) {
+            int w = sizes[i].width, h = sizes[i].height;
+            if (w < 640 || h < 480 || w > MaxWidth || h > MaxHeight) continue;
+            if (count < MaxModes && w <= panel_width && h <= panel_height)
+                list[count++] = (struct DisplaySize){w,h};
+            if (change && w == width && h == height) {
+                changed = XRRSetScreenConfig(d, config, root, i, RR_Rotate_0,
+                    CurrentTime) == RRSetConfigSuccess;
+                break;
+            }
+        }
+        XRRFreeScreenConfigInfo(config);
+    }
+    if (!change)
+        return send_packet((struct Packet){Modes,0,0,count*sizeof(*list)},list);
+    return changed || send_packet((struct Packet){ResizeFailed,width,height,0},NULL);
+}
+
 static int input(Display *d)
 {
     static struct Packet p;
@@ -53,6 +84,8 @@ static int input(Display *d)
     if (used != sizeof(p)) return 1;
     used = 0;
     switch (p.type) {
+        case Modes: return modes(d,0,0,0);
+        case Resize: return modes(d,p.a,p.b,1);
         case Pointer:
             XTestFakeMotionEvent(d, 0, p.a, p.b, CurrentTime);
             break;
@@ -104,6 +137,8 @@ int main(int argc, char **argv)
     if (!d) return 1;
     Window root = DefaultRootWindow(d);
     XSelectInput(d, root, StructureNotifyMask);
+    panel_width = DisplayWidth(d, 0);
+    panel_height = DisplayHeight(d, 0);
     XImage *im = NULL;
     XShmSegmentInfo shm = {0};
     int w = 0, h = 0, size = 0, bound = 0;
@@ -115,7 +150,7 @@ int main(int argc, char **argv)
     Damage damage = XDamageQueryExtension(d, &base, &error)
         ? XDamageCreate(d, DefaultRootWindow(d), XDamageReportNonEmpty) : None;
     long long next = 0, refresh = 0;
-    int first = 1;
+    int first = 1, recovering = 0;
 
     for (;;) {
         long long t = now_ms();
@@ -144,10 +179,21 @@ int main(int argc, char **argv)
         refresh = t + 500;
         XWindowAttributes attr;
         if (!XGetWindowAttributes(d, root, &attr)) break;
+        // Some virtual EDIDs also advertise 4K and 5K. If a game selects
+        // a mode larger than the transport limit, recover the last good
+        // mode instead of losing the session or allocating an oversized image.
+        if (attr.width > MaxWidth || attr.height > MaxHeight
+            || attr.width < 320 || attr.height < 200) {
+            if (!recovering) {
+                if (!modes(d, w ? w : 1280, h ? h : 768, 1)) break;
+                recovering = 1;
+            }
+            continue;
+        }
+        recovering = 0;
         if (w != attr.width || h != attr.height) {
             w = attr.width;
             h = attr.height;
-            if (w < 320 || h < 200 || w > 2560 || h > 1600) break;
             if (im) {
                 XShmDetach(d, &shm);
                 shmdt(shm.shmaddr);

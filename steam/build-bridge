@@ -2,4 +2,4 @@
 set -eu
 S=$(dirname "$(realpath "$0")")
 gcc -Idev/usr/include -O2 -Wall -Wextra "$S/guest/bridge.c" -o bridge \
-    -l:libXdamage.so.1 -l:libXtst.so.6 -l:libXext.so.6 -l:libX11.so.6 -l:liblz4.so.1
+    -l:libXrandr.so.2 -l:libXdamage.so.1 -l:libXtst.so.6 -l:libXext.so.6 -l:libX11.so.6 -l:liblz4.so.1
