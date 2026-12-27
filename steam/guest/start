@@ -5,7 +5,16 @@ export DISPLAY=:0
 shutdown_vm() {
     set +e
     echo 'Stopping guest'
-    if [ -n "${xpid:-}" ]; then kill "$xpid" 2>/dev/null; fi
+    # Let Xorg unload its drivers while the system disk is still available.
+    if [[ -n ${xpid:-} ]]; then
+        kill "$xpid" 2>/dev/null
+        for i in {1..30}; do
+            kill -0 "$xpid" 2>/dev/null || break
+            sleep .1
+        done
+        kill -KILL "$xpid" 2>/dev/null
+        wait "$xpid" 2>/dev/null
+    fi
     sync
     if mountpoint -q /home; then
         umount /home || mount -o remount,ro /home
@@ -102,10 +111,13 @@ xset s off
 xset -dpms || true
 xsetroot -solid '#152333'
 for node in /sys/class/virtio-ports/*; do
-    if [ -f "$node/name" ] && [ "$(cat "$node/name")" = steam.display ]; then
-        export STEAM_PORT=/dev/${node##*/}
-        chown 1000:1000 "$STEAM_PORT"
-    fi
+    [[ -f $node/name ]] || continue
+    case $(<"$node/name") in
+        steam.display) export STEAM_PORT=/dev/${node##*/} ;;
+        steam.audio) export STEAM_AUDIO=/dev/${node##*/} ;;
+        *) continue ;;
+    esac
+    chown 1000:1000 "/dev/${node##*/}"
 done
 set +e
 setpriv --reuid=1000 --regid=1000 --clear-groups env HOME=/home/steam USER=steam LOGNAME=steam XDG_RUNTIME_DIR=/run/user/1000 LANG=en_US.UTF-8 dbus-run-session -- /opt/kit/session

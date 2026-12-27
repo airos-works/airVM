@@ -1,4 +1,4 @@
-// One local virtio port for compressed X11 frames, stereo audio and input.
+// One local virtio port for compressed X11 frames and input.
 #include "../wire.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -144,8 +144,7 @@ int main(int argc, char **argv)
     int w = 0, h = 0, size = 0, bound = 0;
     char *prev = NULL, *compressed = NULL;
     XSetErrorHandler(x_error);
-    int audio = open("/tmp/sound", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-    struct pollfd fds[2] = {{channel,POLLIN,0}, {audio,POLLIN,0}};
+    struct pollfd events = {channel,POLLIN,0};
     int base, error;
     Damage damage = XDamageQueryExtension(d, &base, &error)
         ? XDamageCreate(d, DefaultRootWindow(d), XDamageReportNonEmpty) : None;
@@ -154,14 +153,9 @@ int main(int argc, char **argv)
 
     for (;;) {
         long long t = now_ms();
-        int ret = poll(fds, 2, t < next ? (int)(next-t) : 0);
+        int ret = poll(&events, 1, t < next ? (int)(next-t) : 0);
         if (ret < 0 && errno == EINTR) continue;
-        if (ret < 0 || (fds[0].revents && !input(d))) break;
-        if (fds[1].revents & POLLIN) {
-            char samples[8192];
-            int n = read(audio, samples, sizeof(samples));
-            if (n > 0 && !send_packet((struct Packet){Audio,0,0,n},samples)) break;
-        } else if (fds[1].revents) fds[1].fd = -1;
+        if (ret < 0 || (events.revents && !input(d))) break;
         t = now_ms();
         if (t < next) continue;
         next = t + 33;
@@ -214,7 +208,7 @@ int main(int argc, char **argv)
             if (!prev || !compressed || im->data == (char *)-1 || !XShmAttach(d, &shm)) return 1;
             XSync(d, False);
             shmctl(shm.shmid, IPC_RMID, NULL);
-            fprintf(stderr, "Display ready %dx%d audio=%d\n",w,h,audio);
+            fprintf(stderr, "Display ready %dx%d\n",w,h);
         }
         grab_failed = 0;
         if (!XShmGetImage(d, root, im, 0, 0, AllPlanes) || grab_failed) {

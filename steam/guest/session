@@ -4,7 +4,7 @@ export NO_AT_BRIDGE=1
 openbox >/tmp/wm.log 2>&1 &
 dir=$HOME/.local/share/Steam
 if [[ -n $STEAM_PORT ]]; then
-    pulseaudio -nF /opt/kit/pulse.pa --daemonize=yes --exit-idle-time=-1 --log-target=file:/tmp/pulse.log
+    if [[ -n $STEAM_AUDIO ]]; then /opt/kit/audio & fi
     (/opt/kit/bridge "$STEAM_PORT"; touch /tmp/quit) &
 fi
 glxinfo -B | grep 'OpenGL renderer'

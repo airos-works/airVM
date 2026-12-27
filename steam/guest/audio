@@ -1,0 +1,5 @@
+#!/bin/bash
+# An independent reader keeps PCM moving while X11 is blocked.
+set -e
+pulseaudio -nF /opt/kit/pulse.pa --daemonize=yes --exit-idle-time=-1 --log-target=file:/tmp/pulse.log
+exec dd if=/tmp/sound of="$STEAM_AUDIO" bs=2048 status=none

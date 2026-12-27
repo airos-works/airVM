@@ -15,7 +15,7 @@ trap cleanup EXIT
 mkdir "$testdir/ram"
 cp -a ram/{bin,dev,sys,proc,run,root,init} "$testdir/ram/"
 mkdir "$testdir/ram/kit"
-cp ram/kit/{bridge,start} "$testdir/ram/kit/"
+cp ram/kit/{bridge,start,audio,pulse.pa} "$testdir/ram/kit/"
 install -m755 "$S/test-session" "$testdir/ram/kit/session"
 (cd "$testdir/ram"; find . | cpio --quiet -H newc -o -R 0:0 | zstd -1 -qo ../test.img)
 # The socket is connected before boot, so the guest always has a reader.
@@ -27,9 +27,11 @@ timeout 240 qemu-system-x86_64 -nodefaults -no-user-config -no-reboot -machine q
     -drive file=blank.qcow2,if=virtio,format=qcow2,snapshot=on \
     -netdev user,id=net0,restrict=on -device virtio-net-pci,netdev=net0,romfile= \
     -device virtio-serial-pci -chardev socket,id=desk,path="$testdir/display",server=on \
-    -device virtserialport,chardev=desk,name=steam.display &
+    -device virtserialport,chardev=desk,name=steam.display \
+    -chardev file,id=sound,path="$testdir/audio" \
+    -device virtserialport,chardev=sound,name=steam.audio &
 pid=$!
-python3 - "$testdir/display" <<'PY'
+python3 - "$testdir/display" "$testdir/audio" <<'PY'
 import ctypes
 import socket
 import struct
@@ -86,9 +88,17 @@ while header := stream.read(16):
 print("Frame counts by mode", list(zip(sizes, counts)))
 if sizes != expected or any(len(c) < 2 for c in colors):
     sys.exit("Expected color changes before, during and after resize")
+with open(sys.argv[2], "rb") as audio:
+    received = audio.read().count(b"\x01")
+print("PCM test bytes", received)
+if received != 192000:
+    sys.exit("Incomplete PCM signal")
 PY
 wait "$pid"
 pid=
 grep -q 'Steam UI scale 1.50' "$testdir/log"
 grep -q 'Resolution test complete' "$testdir/log"
 grep -q 'Power down' "$testdir/log"
+if grep -E 'I/O error, dev vd|SQUASHFS error' "$testdir/log"; then
+    exit 1
+fi

@@ -25,4 +25,6 @@ exec ./launch "$q/virgl_render_server" "$q/qemu-system-x86_64" \
   -netdev user,id=net0 -device virtio-net-pci,netdev=net0,romfile= \
   -device virtio-serial-pci \
   -chardev "socket,id=desk,path=$1,server=on,wait=off" \
-  -device virtserialport,chardev=desk,name=steam.display
+  -device virtserialport,chardev=desk,name=steam.display \
+  -chardev "socket,id=sound,path=$1.audio,server=on,wait=off" \
+  -device virtserialport,chardev=sound,name=steam.audio

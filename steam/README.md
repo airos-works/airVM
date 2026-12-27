@@ -37,8 +37,10 @@ desktop size. A listed size does not guarantee playable frame rates.
 
 The machine uses four virtual CPUs, NVMM, the airDroid renderer, user-mode
 NAT and a 96 GiB virtual home disk. airSteam assigns 8 GiB of RAM to the
-guest when air/OS reports at least 15 GiB of physical memory, otherwise
-6 GiB. Allow memory for air/OS and graphics as well. The home file grew to
+guest when air/OS reports at least 23 GiB of physical memory, otherwise
+6 GiB. On the 16 GiB X12 an 8 GiB guest left less than 100 MiB free on
+the host while CS2 was running. Games that require 8 GiB in the guest
+may need a larger host. The home file grew to
 about 4.8 GiB during the X12 sign-in test and 78 GiB after installing
 Counter-Strike 2. Watch free space on the **host** as games are installed.
 The guest cannot see host free space. Back up the stopped VM’s
@@ -48,8 +50,14 @@ data and any remembered login. Never replace it when updating the launcher.
 The X12 test reached Steam’s sign-in screen after a fresh install and again
 after restarting. Keyboard input, mouse clicks, stereo samples reaching the
 host audio callback and moving Vulkan frames across resolution changes were
-checked. Steam completed the Counter-Strike 2 and Linux Runtime 3.0
-downloads on the X12. Proton, controllers and anti-cheat are unverified.
+checked. Steam installed Counter-Strike 2 and Linux Runtime 3.0. With
+an 8 GiB guest and 1920×1280 desktop, QEMU crashed in host graphics code
+after CS2 reached the menu. With a 6 GiB guest and 1280×854 desktop, the
+menu ran for five minutes. CS2 switched to a 1280×720 window and back to
+Fullscreen Windowed. To try this, set **View → Guest resolution** before
+launching the game. In CS2, select **Video → Windowed** and **16:9**.
+The X12 still had choppy sound and around ten visible menu updates per
+second. Gameplay, Proton, controllers and anti-cheat are unverified.
 There is no shared folder, controller forwarding,
 clipboard or relative mouse capture. Choose windowed games where possible.
 The display samples at up to about 30 Hz. It uses XDamage, XShm and LZ4
@@ -57,6 +65,12 @@ over a local virtio port, with periodic refresh for direct rendering.
 Vulkan runs through Venus with Mesa's software presentation copy for X11.
 The X12's default Vulkan presentation path gave stale frames. This extra
 copy and the CPU display path can limit performance.
+
+Audio uses a separate virtio port so a slow video frame cannot block the
+audio reader. PulseAudio paces the 48 kHz stereo stream in the guest.
+The viewer buffers about 96 ms before starting or resuming playback.
+Update airSteam, run-vm and boot.img together when upgrading from a build
+that transported audio over the display port.
 
 ## Build locally
 
@@ -93,8 +107,9 @@ cd build/steam
 The optional test additionally needs KVM access and qemu-system-x86_64.
 It boots a temporary initrd, restricts networking, uses a disposable disk
 overlay and changes an X11 window and its background. It decodes the actual
-frame stream across viewer requests and guest-initiated mode changes. It
-never opens Steam.
+frame stream across viewer requests and guest-initiated mode changes.
+It also checks the received bytes from a one-second PCM signal on the
+audio port. The test never opens Steam.
 
 The build pins Valve’s bootstrap package by SHA-256. If Valve changes
 steam_latest.deb, verify the new package independently before changing the
@@ -104,6 +119,12 @@ pin. Keep the resulting image local. The bootstrap is inside boot.img.
 
 Use an x86_64 air/OS machine with NVMM and the airDroid QEMU, firmware and
 render server installed under /boot/system. The X12 used airDroid 0.1.0-213.
+On NVIDIA systems with /dev/nvidiactl and no DRM render node, install
+Summit's Mesa under /boot/system/lib/summit-webkit/mesa. QEMU uses its
+EGL implementation for OpenGL over Vulkan (Zink). The separate Venus
+server still uses the system Vulkan driver. A GTX 1070 on the X399 ran
+the Vulkan cube and stereo playback test. Steam games were not tested
+on that machine.
 Copy only airSteam, launch, run-vm, vmlinuz, boot.img, system.sqfs and
 blank.qcow2 into a private staging directory. From there, on a **fresh**
 installation, run

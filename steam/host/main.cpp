@@ -55,11 +55,12 @@ static bool readAll(int s, void* dst, size_t len)
     return true;
 }
 
-// 125 milliseconds of stereo S16 at 48 kHz. Drop old samples on overrun.
+// 192 milliseconds of stereo S16 at 48 kHz. Drop old samples on overrun.
 class AudioQueue {
     std::mutex lock;
-    char data[24000];
+    char data[36864];
     size_t start = 0, used = 0;
+    bool primed = false;
 public:
     void put(const char* p, size_t n)
     {
@@ -78,6 +79,13 @@ public:
     {
         auto& q = *static_cast<AudioQueue*>(cookie);
         std::lock_guard<std::mutex> guard(q.lock);
+        // Buffer 96 ms before starting or recovering from a gap. Otherwise a
+        // single late packet can turn into a run of partially silent buffers.
+        if (!q.primed && q.used < 18432) {
+            memset(buffer,0,n);
+            return;
+        }
+        q.primed = q.used >= n;
         size_t count = std::min(n,q.used);
         size_t first = std::min(count,sizeof(q.data)-q.start);
         memcpy(buffer,q.data+q.start,first);
@@ -382,7 +390,7 @@ public:
     }
 };
 
-static void display(Window* win, const char* socketPath)
+static int connectPort(const char* socketPath)
 {
     sockaddr_un addr{};
     addr.sun_family = AF_UNIX;
@@ -396,11 +404,37 @@ static void display(Window* win, const char* socketPath)
         fd=-1;
         snooze(100000);
     }
+    return fd;
+}
+
+// 48 kHz stereo S16LE, independent of frame compression, transfer and Sync().
+static void playAudio(const char* path)
+{
+    int fd = connectPort(path);
+    if (fd < 0) return;
+    char block[2048];
+    if (readAll(fd,block,sizeof(block))) {
+        AudioQueue audio;
+        media_raw_audio_format f = {48000,2,media_raw_audio_format::B_AUDIO_SHORT,
+            B_MEDIA_LITTLE_ENDIAN,4096};
+        BSoundPlayer player(&f,"airSteam",AudioQueue::play,nullptr,&audio);
+        if (player.InitCheck()==B_OK && player.Start()==B_OK) {
+            player.SetHasData(true);
+            do {
+                audio.put(block,sizeof(block));
+            } while (readAll(fd,block,sizeof(block)));
+            player.Stop();
+        }
+    }
+    close(fd);
+}
+
+static void display(Window* win, const char* socketPath)
+{
+    int fd = connectPort(socketPath);
     if (fd<0) return;
     channel=fd;
     if (stopping) event(Stop);
-    AudioQueue audio;
-    std::unique_ptr<BSoundPlayer> player;
     std::unique_ptr<BBitmap> next;
     std::vector<char> buf;
     Packet p;
@@ -427,16 +461,6 @@ static void display(Window* win, const char* socketPath)
         if (p.bytes==0 || p.bytes>16*1024*1024) break;
         buf.resize(p.bytes);
         if (!readAll(fd,buf.data(),p.bytes)) break;
-        if (p.type==Audio && p.bytes<=8192 && p.bytes%4==0) {
-            if (!player) {
-                media_raw_audio_format f = {48000,2,media_raw_audio_format::B_AUDIO_SHORT,
-                    B_MEDIA_LITTLE_ENDIAN,4096};
-                player.reset(new BSoundPlayer(&f,"airSteam",AudioQueue::play,nullptr,&audio));
-                if (player->InitCheck()==B_OK && player->Start()==B_OK) player->SetHasData(true);
-            }
-            audio.put(buf.data(),p.bytes);
-            continue;
-        }
         if (p.type!=Image || p.a<320 || p.b<200 || p.a>MaxWidth || p.b>MaxHeight) break;
         BRect rect(0,0,p.a-1,p.b-1);
         if (!next || next->Bounds()!=rect) next.reset(new BBitmap(rect,B_RGB32));
@@ -485,11 +509,11 @@ int main()
     char dir[]="/tmp/airSteam-XXXXXX";
     if (!mkdtemp(dir)) return 1;
     BPath path(dir,"display");
-    // Leave room for the host and renderer. A nominal 16 GiB machine
-    // reports less physical memory after firmware reservations.
+    // Leave room for the host and shared GPU memory. An 8 GiB guest
+    // left under 100 MiB free on the 16 GiB X12 with CS2 running.
     system_info info{};
     const char* memory = get_system_info(&info) == B_OK
-        && info.max_pages * B_PAGE_SIZE >= (15ULL << 30) ? "8192" : "6144";
+        && info.max_pages * B_PAGE_SIZE >= (23ULL << 30) ? "8192" : "6144";
     pid_t pid=fork();
     if (!pid) {
         int log=open("qemu.log",O_CREAT|O_TRUNC|O_WRONLY,0600);
@@ -501,12 +525,15 @@ int main()
     App app;
     auto win=app.window=new Window();
     win->Show();
+    BPath audioPath(dir,"display.audio");
+    std::thread sound(playAudio,audioPath.Path());
     std::thread receiver(display,win,path.Path());
     int status=0;
     std::thread waiter([&] {
         while (waitpid(pid,&status,0)<0 && errno==EINTR) {}
         childDone=true;
         receiver.join();
+        sound.join();
         if (status != 0 || (!receivedFrame && !stopping)) {
             (new BAlert("airSteam", "The Steam VM stopped unexpectedly. "
                 "Check qemu.log and serial.log in the airSteam folder.", "Close",
@@ -517,6 +544,7 @@ int main()
     });
     app.Run();
     waiter.join();
+    unlink(audioPath.Path());
     unlink(path.Path());
     rmdir(dir);
     return status==0 ? 0 : 1;
