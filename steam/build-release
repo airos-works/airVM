@@ -8,15 +8,19 @@ url=https://github.com/airos-works/airVM/releases/download/$tag
 cache=${AIROS_CACHE:-$HOME/.cache}/airsteam
 mkdir -p "$cache"
 file=$cache/$tag.tar.zst
-if [[ ! -f $file ]]; then
+if [[ ! -r $file ]]; then
     temp=$(mktemp "$cache/.guest.XXXXXXXX")
     trap 'rm -f "$temp"' EXIT
     curl -fLsS --retry 3 "$url/guest.tar.zst" -o "$temp"
     echo "$digest  $temp" | sha256sum -c -
-    mv "$temp" "$file"
+    chmod 644 "$temp"
+    mv -f "$temp" "$file"
     trap - EXIT
 else
     echo "$digest  $file" | sha256sum -c -
+    # CI and maintainers share the server's cache. Older downloads kept
+    # mktemp's 0600 permissions even after verification.
+    if [[ -O $file && ! -L $file ]]; then chmod 644 "$file"; fi
 fi
 tar --zstd -xf "$file"
 bash "$S/build-bridge"
