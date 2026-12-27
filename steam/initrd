@@ -1,0 +1,12 @@
+#!/bin/bash
+set -euo pipefail
+S=$(dirname "$(realpath "$0")")
+mkdir -p ram/{bin,dev,sys,proc,run,root,kit}
+cp /usr/bin/busybox ram/bin
+ln -sf busybox ram/bin/sh
+install -m755 "$S/guest/init" ram/
+install -m755 "$S/guest/"{start,session} ram/kit/
+cp "$S/guest/pulse.pa" ram/kit/
+cp bridge ram/kit
+cp valve/usr/lib/steam/bootstrap*.tar.xz ram/kit/bootstrap.tar.xz
+(cd ram; find . |cpio --quiet -H newc -o -R 0:0 | zstd -1 -fo ../boot.img)

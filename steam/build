@@ -1,0 +1,13 @@
+#!/bin/bash
+# Run as an ordinary user, in an empty Linux build directory.
+set -euo pipefail
+S=$(dirname "$(realpath "$0")")
+if [[ $EUID == 0 || -n $(ls -A) ]]; then
+    echo "Use an empty directory as an unprivileged user." >&2
+    exit 1
+fi
+: "${AIRDROID_BUILD:?Set AIRDROID_BUILD to the airDroid x86_64 build directory}"
+bash "$S/build-kernel"
+bash "$S/rootfs"
+bash "$S/build-client"
+bash "$S/make-disk" blank.qcow2

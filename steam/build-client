@@ -1,0 +1,19 @@
+#!/bin/bash
+# Build in the directory created by rootfs.
+set -euo pipefail
+S=$(dirname "$(realpath "$0")")
+mkdir -p dev
+if [[ ! -e dev/usr/include/X11/extensions/Xdamage.h ]]; then
+    (cd dev
+    apt-get -c ../apt.conf download libx11-dev libxext-dev libxtst-dev libxi-dev libxfixes-dev \
+        libxdamage-dev x11proto-dev liblz4-dev
+    for deb in *.deb; do dpkg-deb -x "$deb" .; done)
+fi
+if [[ ! -f steam.deb ]]; then
+    curl -fLsS --retry 3 https://repo.steampowered.com/steam/archive/stable/steam_latest.deb -o steam.deb
+fi
+echo '765aba9a0ed339a50226ceb614fcc9879a991ba184098bc8de920efb12c714a4  steam.deb' | sha256sum -c
+dpkg-deb -x steam.deb valve
+bash "$S/build-bridge"
+bash "$S/initrd"
+bash "$S/build-host"

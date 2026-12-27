@@ -1,0 +1,20 @@
+#!/bin/bash
+# Substitute for guest/session in a test initrd. No Steam account or network.
+set -eu
+/opt/kit/bridge "$STEAM_PORT" &
+bridge=$!
+sleep 1
+# Vary an X11 window and the background without requiring a GPU or shader
+# compiler in the test environment. The receiver verifies actual pixels.
+for mode in 1280x768 1024x768 1280x768; do
+    xrandr -s "$mode"
+    xmessage -geometry 320x160+12+12 "$mode" &
+    window=$!
+    for color in red green blue; do
+        xsetroot -solid "$color"
+        sleep 1
+    done
+    kill -0 "$bridge"
+    kill "$window"
+done
+echo "Resolution test complete"

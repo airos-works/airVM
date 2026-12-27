@@ -1,0 +1,20 @@
+#!/bin/bash
+set -eu
+mkdir -p apt/{cache/archives/partial,lists/partial} debs
+touch apt/status
+for suite in resolute resolute-updates resolute-security; do
+    echo "deb [arch=amd64,i386 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu $suite main universe"
+done >apt/sources.list
+cat > apt.conf <<END
+APT::Architectures { "amd64"; "i386"; };
+Dir::Etc::sourcelist "$PWD/apt/sources.list";
+Dir::Etc::sourceparts "-";
+Dir::State "$PWD/apt";
+Dir::State::status "$PWD/apt/status";
+Dir::Cache "$PWD/apt/cache";
+Dir::Log "$PWD/apt";
+Acquire::Languages "none";
+#clear APT::Update::Post-Invoke;
+#clear APT::Update::Post-Invoke-Success;
+END
+apt-get -c "$PWD/apt.conf" update

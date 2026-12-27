@@ -1,0 +1,12 @@
+#!/bin/bash
+set -euo pipefail
+# Run on Linux. Only create a new image. Never format a disk on the target.
+out=${1:?usage: make-disk NEW.qcow2}
+test ! -e "$out" && test ! -L "$out" || exit 1
+dir=$(mktemp -d "$(dirname "$out")/volume.XXXXXXXX")
+trap 'find "$dir" -depth -delete' EXIT
+truncate -s 96G "$dir/ext4"
+mkfs.ext4 -q -F -m 0 -L steam-home -i 65536 -E lazy_itable_init=1,lazy_journal_init=1 "$dir/ext4"
+qemu-img convert -f raw -O qcow2 "$dir/ext4" "$dir/empty"
+qemu-img check "$dir/empty"
+ln "$dir/empty" "$out"

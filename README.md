@@ -4,6 +4,9 @@ A native virtual machine manager for x86_64 air/OS. Use it to try an OS image
 or keep separate test installations for Summit. One guest runs at a time in
 its own console window. This is a development build.
 
+For a local Linux Steam session on x86_64 air/OS, see the separate
+[airSteam build and X12 validation notes](steam/README.md).
+
 ## First boot
 
 Install the x86_64 HPKG with the system package installer and open airVM

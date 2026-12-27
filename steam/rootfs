@@ -1,0 +1,9 @@
+#!/bin/bash
+# Build the read-only Ubuntu disk outside the source tree.
+set -euo pipefail
+S=$(dirname "$(realpath "$0")")
+bash "$S/apt-setup"
+python3 "$S/fetch.py"
+mkdir root
+while read -r deb; do dpkg-deb -x "$deb" root; done < files
+bash "$S/finish-root"

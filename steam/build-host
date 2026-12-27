@@ -1,0 +1,7 @@
+#!/bin/bash
+set -euo pipefail
+S=$(dirname "$(realpath "$0")")
+cxx=${HAIKU_CXX:-hcxx}
+"$cxx" -std=c++17 -O2 -Wall -Wextra "$S/host/main.cpp" -o airSteam -lbe -lmedia -lnetwork -llz4
+"$cxx" -x c -O2 -Wall -Wextra "$S/host/launch.c" -lnetwork -o launch
+install -m755 "$S/host/run-vm" .

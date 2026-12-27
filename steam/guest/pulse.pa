@@ -1,0 +1,3 @@
+load-module module-native-protocol-unix
+load-module module-pipe-sink file=/tmp/sound sink_name=airOS format=s16le rate=48000 channels=2
+set-default-sink airOS

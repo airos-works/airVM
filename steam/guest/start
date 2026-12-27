@@ -1,0 +1,82 @@
+#!/bin/bash
+export PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin
+export HOME=/root LANG=C.UTF-8
+export DISPLAY=:0
+shutdown_vm() {
+    set +e
+    echo 'Stopping guest'
+    if [ -n "${xpid:-}" ]; then kill "$xpid" 2>/dev/null; fi
+    sync
+    if mountpoint -q /home; then
+        umount /home || mount -o remount,ro /home
+    fi
+    sync
+    busybox poweroff -f
+}
+trap shutdown_vm EXIT
+set -e
+echo "Linux $(uname -r)"
+mkdir -p /dev/{shm,pts} /run/{dbus,user/1000} /var/{lib/dbus,lib/xkb,log}
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmpfs /dev/shm
+if [[ ! -L /var/run ]]; then mount --bind /run /var/run; fi
+ln -sf /proc/self/fd /dev/fd
+chmod 1777 /tmp /dev/shm
+busybox hostname steamvm
+ln -s /usr/local/bin/busybox /usr/local/bin/hostname
+ln -s /usr/local/bin/busybox /usr/local/bin/which
+mount -t ext4 -o noatime /dev/vdb /home
+mkdir -p /home/steam
+chown 1000:1000 /home/steam /run/user/1000 /dev/dri/renderD128
+chmod 700 /home/steam /run/user/1000
+ulimit -n 65536
+ip link set lo up
+ip link set eth0 up
+ip addr add 10.0.2.15/24 dev eth0
+ip route add default via 10.0.2.2
+# Keep one identity per home disk across updates to the read-only OS.
+dbus-uuidgen --ensure=/home/.machine-id
+cp /home/.machine-id /etc/machine-id
+dbus-daemon --system --fork --nopidfile
+ldconfig
+cat >/etc/X11/xorg.conf <<CONF
+Section "ServerFlags"
+ Option "AutoAddDevices" "false"
+ Option "AllowMouseOpenFail" "true"
+ Option "AutoAddGPU" "false"
+EndSection
+Section "Device"
+ Identifier "GPU"
+ Driver "modesetting"
+ Option "kmsdev" "/dev/dri/card0"
+EndSection
+CONF
+if grep -qw baseline /proc/cmdline; then
+    export LIBGL_ALWAYS_SOFTWARE=1 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json
+else
+    export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/virtio_icd.json
+fi
+export MESA_VK_WSI_DEBUG=sw
+/usr/lib/xorg/Xorg :0 -nolisten tcp -noreset -logfile /tmp/x.log vt1 >/tmp/xstdout 2>&1 &
+xpid=$!
+for i in {1..100}; do
+    xdpyinfo >/dev/null 2>&1 && break
+    sleep .1
+done
+xdpyinfo >/dev/null || { tail -20 /tmp/xstdout; exit 1; }
+xrandr -s 1280x768 || xrandr -s 1024x768
+xset s off
+xset -dpms || true
+xsetroot -solid '#152333'
+for node in /sys/class/virtio-ports/*; do
+    if [ -f "$node/name" ] && [ "$(cat "$node/name")" = steam.display ]; then
+        export STEAM_PORT=/dev/${node##*/}
+        chown 1000:1000 "$STEAM_PORT"
+    fi
+done
+set +e
+setpriv --reuid=1000 --regid=1000 --clear-groups env HOME=/home/steam USER=steam LOGNAME=steam XDG_RUNTIME_DIR=/run/user/1000 LANG=en_US.UTF-8 dbus-run-session -- /opt/kit/session
+echo "session exit $?"
+pkill -TERM -u 1000
+sleep 1
+pkill -KILL -u 1000

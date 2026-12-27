@@ -1,0 +1,19 @@
+#!/bin/sh
+export PATH=/bin
+/bin/busybox --install -s /bin
+set -e
+trap 'echo "Early mount failure"; poweroff -f' EXIT
+mount -t devtmpfs devtmpfs /dev
+mount -t sysfs sysfs /sys
+mount -t proc proc /proc
+mount -t tmpfs tmpfs /run
+mkdir -p /run/base /run/changes /run/work
+for i in $(seq 1 100); do
+    test -b /dev/vdb && break
+    sleep .1
+done
+mount -r -t squashfs /dev/vda /run/base
+mount -t overlay overlay -o lowerdir=/run/base,upperdir=/run/changes,workdir=/run/work /root
+cp -a /kit /root/opt/
+for m in dev proc sys run; do mount -o move /$m /root/$m; done
+exec switch_root /root /opt/kit/start

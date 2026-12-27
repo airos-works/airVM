@@ -1,0 +1,19 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+umask 077
+q=/boot/system/lib/airDroid
+d=/boot/system/data/airDroid
+ulimit -n "$(ulimit -Hn)"
+exec ./launch "$q/virgl_render_server" "$q/qemu-system-x86_64" \
+  -L "$d/firmware" -nodefaults -no-user-config -no-reboot -machine q35 -accel nvmm \
+  -cpu host -smp 4 -m 6144 -display egl-headless \
+  -device virtio-gpu-gl-pci,blob=on,hostmem=4G,venus=on \
+  -kernel vmlinuz -initrd boot.img -append "console=ttyS0 quiet panic=1" \
+  -serial file:serial.log -device virtio-rng-pci \
+  -drive file=system.sqfs,if=virtio,format=raw,readonly=on \
+  -drive file=home.qcow2,if=virtio,format=qcow2 \
+  -netdev user,id=net0 -device virtio-net-pci,netdev=net0,romfile= \
+  -device virtio-serial-pci \
+  -chardev "socket,id=desk,path=$1,server=on,wait=off" \
+  -device virtserialport,chardev=desk,name=steam.display
