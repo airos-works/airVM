@@ -12,11 +12,11 @@ renderer and leaves the airVM machine list alone.
 <!-- airos-ci:latest-builds:start -->
 ## Latest builds
 
-Built automatically by air/OS CI from commit `82711e4` on 2026-12-27 ([all files](https://github.com/airos-works/airVM/releases/tag/latest)).
+Built automatically by air/OS CI from commit `a80eb69` on 2026-12-27 ([all files](https://github.com/airos-works/airVM/releases/tag/latest)).
 
 | Architecture | Package |
 |---|---|
-| x86_64 | [airsteam-0.1.0-18-x86_64.hpkg](https://github.com/airos-works/airVM/releases/download/latest/airsteam-0.1.0-18-x86_64.hpkg) |
+| x86_64 | [airsteam-0.1.0-19-x86_64.hpkg](https://github.com/airos-works/airVM/releases/download/latest/airsteam-0.1.0-19-x86_64.hpkg) |
 
 Install with `pkgman install <file>`. Haiku SDK: x86_64 hrev60207-5087-g0692778572, arm64 hrev60207-5087-g0692778572.
 <!-- airos-ci:latest-builds:end -->
