@@ -9,6 +9,18 @@ For a local Linux Steam session on x86_64 air/OS, install **airSteam** from
 The automatic builds below are for airSteam. It uses airDroid’s QEMU and
 renderer and leaves the airVM machine list alone.
 
+<!-- airos-ci:latest-builds:start -->
+## Latest builds
+
+Built automatically by air/OS CI from commit `82711e4` on 2026-12-27 ([all files](https://github.com/airos-works/airVM/releases/tag/latest)).
+
+| Architecture | Package |
+|---|---|
+| x86_64 | [airsteam-0.1.0-18-x86_64.hpkg](https://github.com/airos-works/airVM/releases/download/latest/airsteam-0.1.0-18-x86_64.hpkg) |
+
+Install with `pkgman install <file>`. Haiku SDK: x86_64 hrev60207-5087-g0692778572, arm64 hrev60207-5087-g0692778572.
+<!-- airos-ci:latest-builds:end -->
+
 ## First boot
 
 Install the x86_64 HPKG with the system package installer and open airVM
