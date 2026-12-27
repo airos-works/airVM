@@ -1,0 +1,29 @@
+#!/bin/bash
+# CI builds the viewer, bridge and initrd together against one reviewed base.
+set -euo pipefail
+S=$(dirname "$(realpath "$0")")
+tag=airsteam-guest-20261228
+digest=a8ee90204e19381ec9cebce0007c7cf2ffd17a8bdde94c32b7ee8bd48a74297a
+url=https://github.com/airos-works/airVM/releases/download/$tag
+cache=${AIROS_CACHE:-$HOME/.cache}/airsteam
+mkdir -p "$cache"
+file=$cache/$tag.tar.zst
+if [[ ! -f $file ]]; then
+    temp=$(mktemp "$cache/.guest.XXXXXXXX")
+    trap 'rm -f "$temp"' EXIT
+    curl -fLsS --retry 3 "$url/guest.tar.zst" -o "$temp"
+    echo "$digest  $temp" | sha256sum -c -
+    mv "$temp" "$file"
+    trap - EXIT
+else
+    echo "$digest  $file" | sha256sum -c -
+fi
+tar --zstd -xf "$file"
+bash "$S/build-bridge"
+bash "$S/initrd"
+bash "$S/build-host"
+bash "$S/test-home"
+# Boot with a disposable overlay and no Internet access. Exercise scanout,
+# fallback, mode changes and audio before staging a distributable package.
+bash "$S/test-kvm"
+printf '%s\n' "Guest and corresponding sources: https://github.com/airos-works/airVM/releases/tag/$tag" > Guest.txt

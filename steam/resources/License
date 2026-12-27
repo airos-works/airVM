@@ -1,0 +1,17 @@
+airSteam
+Copyright 2026 airVM contributors.
+
+airSteam is an independent launcher. Valve does not develop or endorse
+airSteam or air/OS. The Steam client is downloaded directly from Valve
+on first use. Its use is governed by the Steam Subscriber Agreement.
+https://store.steampowered.com/subscriber_agreement/
+
+Steam symbol from Valve's Steam Brand Guidelines, December 2024.
+©2026 Valve Corporation. Steam and the Steam logo are trademarks and/or
+registered trademarks of Valve Corporation in the U.S. and/or other countries.
+
+The Linux kernel and BusyBox are distributed under GNU GPL version 2.
+The Debian components retain their own licenses. The system.sqfs image
+includes per-package credits and terms in /usr/share/doc and license
+texts in /usr/share/common-licenses. See documentation/packages/airsteam
+for the GPL, the package manifest and the corresponding source download.

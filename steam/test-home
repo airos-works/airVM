@@ -1,0 +1,33 @@
+#!/bin/bash
+# Exercise the real launcher against a read-only kit and a disposable home.
+set -euo pipefail
+S=$(dirname "$(realpath "$0")")
+dir=$(mktemp -d)
+trap 'chmod u+w "$dir/kit"; rm -rf "$dir"' EXIT
+mkdir "$dir/kit" "$dir/home"
+cp "$S/host/run-vm" "$dir/kit"
+printf 'template' > "$dir/kit/blank.qcow2"
+cat > "$dir/kit/launch" <<'EOF'
+#!/bin/bash
+set -eu
+[[ $PWD == "$TEST_ROOT/home" ]]
+[[ " $* " == *" -kernel $TEST_ROOT/kit/vmlinuz -initrd $TEST_ROOT/kit/boot.img "* ]]
+[[ " $* " == *" -drive file=$TEST_ROOT/kit/system.sqfs,if=virtio,format=raw,readonly=on "* ]]
+[[ " $* " == *" -drive file=home.qcow2,if=virtio,format=qcow2 "* ]]
+EOF
+printf '#!/bin/sh\necho "1280 720"\n' > "$dir/kit/screenmode"
+chmod +x "$dir/kit/"{screenmode,launch}
+chmod a-w "$dir/kit"
+export PATH="$dir/kit:$PATH" TEST_ROOT=$dir
+cd "$dir/home"
+run-vm "$dir/display"
+cmp home.qcow2 "$dir/kit/blank.qcow2"
+test "$(stat -c %a home.qcow2)" = 600
+printf 'my library' >home.qcow2
+run-vm "$dir/display"
+[[ $(<home.qcow2) == "my library" ]]
+# A damaged or inaccessible library must never be reset automatically.
+: >home.qcow2
+if run-vm "$dir/display" 2>/dev/null; then exit 1; fi
+test ! -s home.qcow2
+echo "Private disk creation and reuse passed"

@@ -1,9 +1,25 @@
 # airSteam
 
 Run the Linux Steam desktop client in a native window on x86_64 air/OS.
-This is a separate, opt-in build. It leaves airVM’s machine list and normal
-package unchanged. The source tree contains no Valve binaries, credentials
-or disk images.
+Install **airSteam** from **airStore**. This independent launcher uses the
+QEMU, firmware and renderer from airDroid. Accept the airDroid dependency
+when prompted. You do not need to open airDroid or install Android.
+The Steam client comes directly from Valve on first use. Valve does not
+develop or endorse airSteam.
+
+Use a persistent x86_64 air/OS installation with hardware virtualization
+enabled, NVMM, working Vulkan graphics and a network connection. Allow
+16 GiB of RAM and at least 10 GiB of free disk space before adding games.
+For NVIDIA systems without a DRM render node, see the graphics notes below.
+Game performance varies and some games will not work in a VM.
+
+The application and read-only guest files live under
+`/boot/system/apps/airSteam/`. On first launch the viewer creates a private
+`~/airSteam` directory and initializes `home.qcow2` only if missing. It
+reuses the original X12 installation's disk without copying it. Shut down
+airSteam before updating or removing it. Both operations keep the home disk.
+On a machine with the manual build, remove the old personal Deskbar link
+to avoid a duplicate entry and use the packaged launcher from Applications.
 
 ## Using the VM
 
@@ -12,7 +28,7 @@ Steam to download and install its own updates. Sign in within Steam. The
 guest uses a US keyboard layout and absolute pointer input. Close the outer
 airSteam window to request Steam shutdown and wait for the guest to power
 down. Exit games first. If Steam minimizes inside the guest, try Alt+Tab or
-close and reopen airSteam. The viewer starts one VM per installation folder.
+close and reopen airSteam. The viewer starts one VM per home disk.
 
 Choose **View → Full screen**, click the window’s zoom button or press
 **F11**. Press **F11** again to return to the previous window size and
@@ -47,8 +63,10 @@ The guest cannot see host free space. Back up the stopped VM’s
 `home.qcow2` privately. It contains the Steam installation, games, user
 data and any remembered login. Never replace it when updating the launcher.
 
-The X12 test reached Steam’s sign-in screen after a fresh install and again
-after restarting. Keyboard input, mouse clicks, stereo samples reaching the
+The packaged Debian-based guest reached sign-in on a fresh KVM disk. On
+the X12 the packaged launcher used the existing disk and opened the Steam
+web UI with Iris Xe graphics. The game measurements below come from the
+original Ubuntu-based X12 prototype. Keyboard input, mouse clicks, stereo samples reaching the
 host audio callback and moving Vulkan frames across resolution changes were
 checked. Steam installed Counter-Strike 2 and Linux Runtime 3.0. With
 an 8 GiB guest and 1920×1280 desktop, QEMU crashed in host graphics code
@@ -90,7 +108,7 @@ uncached mapping slowed pixel reads on the X399. The setting does not affect
 air/OS. Reassess it before using a different hypervisor or physical device
 passthrough.
 
-A full-screen test texture with a frame number in two corners produced
+In the original prototype a full-screen test texture with a frame number in two corners produced
 the following rates in the viewer, measured before drawing to the panel.
 These are synthetic transport results. Each desktop used its native mode
 for the last two columns.
@@ -105,82 +123,101 @@ for the last two columns.
 Audio uses a separate virtio port so a slow video frame cannot block the
 audio reader. PulseAudio paces the 48 kHz stereo stream in the guest.
 The viewer buffers about 96 ms before starting or resuming playback.
-Update airSteam, run-vm and boot.img together to get direct capture
-and separate audio transport.
+The package updates the viewer, launcher and guest helpers together.
 
-## Build locally
+## Build the store package
 
-Use a non-root account on an x86_64 Ubuntu 26.04 build host. Use a fresh
-directory with several GiB free and a filesystem that supports sparse files.
-The scripts use the Ubuntu archive keyring, apt, Python 3, curl, dpkg-deb,
-GCC, make, static BusyBox at /usr/bin/busybox, locales, glib-compile-schemas,
-cpio, zstd, squashfs-tools, e2fsprogs, qemu-utils and the runtime libraries
-for X11, Xext, Xtst, Xdamage, Xrandr, libdrm and LZ4. The build downloads development
-headers into its own directory. It uses signed Ubuntu release, updates and security
-indices with SHA-256 package verification. It extracts a minimal root
-filesystem without running package post-install scripts. Rebuild the
-read-only disk periodically for OS updates.
+The [airVM workflow](../.github/workflows/airos.yml) calls the
+[air/OS application pipeline](https://github.com/airos-works/airos-ci)
+for changes under `steam/` on main and for manual builds. On the build
+server run the following with a full airVM checkout and matching cross SDK.
 
+```sh
+/path/to/airos-ci/apps/ci-build-app.sh x86_64 airsteam airVM "$PWD"
+```
+
+The release build verifies the SHA-256 of a versioned
+[Linux guest](https://github.com/airos-works/airVM/releases/tag/airsteam-guest-20261228),
+builds the air/OS viewer and both Linux helpers from this checkout,
+and creates a new initrd. The package includes only the read-only base,
+a blank disk template, executables, resources and documentation.
+The initrd has a download script that checks the SHA-256 of Valve's
+[versioned bootstrap](https://repo.steampowered.com/steam/archive/stable/)
+before unpacking it as the unprivileged Steam user. No Steam client or
+user files are included in the guest release or HPKG.
+
+The x86_64 Linux runner needs GCC, curl, cpio, zstd, Python 3, KVM,
+qemu-system-x86_64 and the runtime libraries for X11, Xext, Xtst, Xdamage,
+Xrandr, libdrm and LZ4. The build runs `test-kvm` with restricted networking,
+a disposable overlay and a test session in place of Steam. It exercises
+guest resource lookup, rejected direct capture, compressed frames across
+resolution changes and one second of stereo audio. The GitHub release
+called `latest` is a rolling build. airStore pins reviewed packages
+independently of it.
+
+## Refresh the Linux base
+
+Use an empty directory on an x86_64 Ubuntu 26.04 build host as an ordinary
+user. The build needs the tools above, make, apt, python3-apt, dpkg-deb,
+locales, glib-compile-schemas, squashfs-tools, e2fsprogs and qemu-utils.
+Allow 12 GiB of space on a filesystem that supports sparse files.
 Prepare the x86_64 kernel with airDroid’s tools/build-kernel.sh first.
-The tested airDroid source revision was 8d3b07fec7f824503abca7dc3a87eae469845af5
-with Linux 6.18.52. This build copies its config into a private output
-directory, enables user namespaces, SquashFS with Zstandard and OverlayFS,
-and compiles the separate guest kernel. Set HAIKU_CXX to an executable
-cross-compiler wrapper configured for the air/OS x86_64 sysroot including
-liblz4 headers and library. The default wrapper name is hcxx.
+The tested revision is [8d3b07f](https://github.com/airos-works/airDroid/commit/8d3b07fec7f824503abca7dc3a87eae469845af5)
+with Linux 6.18.52. The build enables user namespaces, SquashFS with
+Zstandard and OverlayFS in its private kernel configuration. Set HAIKU_CXX
+to an executable cross-compiler wrapper configured for the air/OS x86_64
+sysroot with liblz4 headers and library. It defaults to hcxx.
 
 From the airVM source directory, with airDroid alongside it, run
 
 ```sh
 scripts="$PWD/steam"
-export AIRDROID_BUILD="$(realpath ../airDroid/build/x86_64)"
+export AIRDROID_SOURCE="$(realpath ../airDroid)"
+export AIRDROID_BUILD="$AIRDROID_SOURCE/build/x86_64"
 mkdir -p build/steam
 cd build/steam
 "$scripts/build"
 "$scripts/test-kvm"
+"$scripts/bundle-guest"
 ```
 
-The optional test additionally needs KVM access and qemu-system-x86_64.
-It boots a temporary initrd, restricts networking, uses a disposable disk
-overlay and changes an X11 window and its background. It requests a real
-scanout resource, simulates a failed read, then decodes the fallback
-frame stream across viewer requests and guest-initiated mode changes.
-It also checks the received bytes from a one-second PCM signal on the
-audio port. The test never opens Steam.
+Use the same AIRDROID_CACHE as the kernel build. The scripts resolve
+Debian 13 main, updates and security packages including i386 libraries
+and Mesa from backports. They use signed apt indices and verify individual
+binary and source package hashes. Package post-install scripts do not run.
+Review the manifests, confirm fresh install and upgrade on hardware, and
+publish guest.tar.zst, guest-sources.tar and SHA256SUMS together on a fresh
+release tag. Then update the tag and digest in build-release. Keep older
+sources available. Rebuild the base periodically for guest OS fixes.
 
-The build pins Valve’s bootstrap package by SHA-256. If Valve changes
-steam_latest.deb, verify the new package independently before changing the
-pin. Keep the resulting image local. The bootstrap is inside boot.img.
+The source archive includes the Debian source packages, upstream Linux
+source, airDroid patch and kernel .config. Package credits and licenses
+are in the guest's /usr/share/doc and /usr/share/common-licenses.
 
-## Install on the target
+## Graphics and diagnostics
 
-Use an x86_64 air/OS machine with NVMM and the airDroid QEMU, firmware and
-render server installed under /boot/system. The X12 used airDroid 0.1.0-213.
 On NVIDIA systems with /dev/nvidiactl and no DRM render node, install
 Summit's Mesa under /boot/system/lib/summit-webkit/mesa. QEMU uses its
 EGL implementation for OpenGL over Vulkan (Zink). The separate Venus
-server still uses the system Vulkan driver. A GTX 1070 on the X399 ran
-the Vulkan cube and stereo playback test. Steam games were not tested
-on that machine.
-Copy only airSteam, launch, run-vm, vmlinuz, boot.img, system.sqfs and
-blank.qcow2 into a private staging directory. From there, on a **fresh**
-installation, run
+server uses the system Vulkan driver. A GTX 1070 on the X399 ran the
+Vulkan cube and stereo playback test with the prototype. Steam games
+were not tested on that machine.
+
+Check ~/airSteam/qemu.log for host failures and ~/airSteam/serial.log for
+guest startup and shutdown messages. The guest system overlay and temporary
+files are discarded at shutdown. The client manages its own logs and
+updates inside the home disk.
+
+## Artwork
+
+The Steam symbol in resources/airSteam.svg is a vector conversion from
+[Valve’s brand guidelines](https://partner.steamgames.com/doc/marketing/branding),
+in the desktop launcher's blue and white. Run the following from resources
+to regenerate the HVIF. airStore embeds the same file.
 
 ```sh
-set -e
-dest="$HOME/airSteam"
-mkdir -m700 "$dest"
-install -m755 airSteam launch run-vm "$dest/"
-install -m600 vmlinuz boot.img system.sqfs "$dest/"
-install -m600 blank.qcow2 "$dest/home.qcow2"
-menu="$(finddir B_USER_DESKBAR_DIRECTORY)/Applications"
-mkdir -p "$menu"
-ln -s "$dest/airSteam" "$menu/airSteam"
+airicon.py build airSteam.svg --hvif .
 ```
 
-For updates, stop the VM and install only the three executables and the
-three read-only system files. Preserve home.qcow2. The launcher resolves
-paths relative to its executable. Check qemu.log for host failures and
-serial.log for startup and shutdown messages. The guest system overlay,
-temporary files and diagnostic output in /tmp are discarded on shutdown.
-The client manages its own logs and updates inside the home disk.
+©2026 Valve Corporation. Steam and the Steam logo are trademarks and/or
+registered trademarks of Valve Corporation in the U.S. and/or other countries.

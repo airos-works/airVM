@@ -2,6 +2,7 @@
 #include <Alert.h>
 #include <Application.h>
 #include <Bitmap.h>
+#include <FindDirectory.h>
 #include <Menu.h>
 #include <MenuBar.h>
 #include <MenuItem.h>
@@ -15,6 +16,7 @@
 #include <image.h>
 #include <lz4.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -542,6 +544,14 @@ public:
     }
 };
 
+static int startupError(const char* reason)
+{
+    BApplication app("application/x-vnd.airos-airSteam");
+    (new BAlert("airSteam", reason, "Close", nullptr, nullptr,
+        B_WIDTH_AS_USUAL, B_WARNING_ALERT))->Go();
+    return 1;
+}
+
 int main()
 {
     signal(SIGPIPE,SIG_IGN);
@@ -550,14 +560,32 @@ int main()
     if (get_next_image_info(0,&cookie,&image)!=B_OK) return 1;
     BPath folder;
     if (BPath(image.name).GetParent(&folder)!=B_OK || chdir(folder.Path())) return 1;
+    // The package directory is read-only. Use the same private home and lock
+    // as the original manual installation. Standalone copies can still run
+    // with an existing disk next to the executable and no blank template.
+    BPath runner(folder.Path(), "run-vm");
+    if (access("blank.qcow2", F_OK) == 0) {
+        BPath data;
+        if (find_directory(B_USER_DIRECTORY, &data) != B_OK
+            || data.Append("airSteam") != B_OK
+            || (mkdir(data.Path(), 0700) && errno != EEXIST) || chdir(data.Path()))
+            return startupError("Could not open the airSteam folder in your home directory.");
+    }
+    if (access("/dev/misc/nvmm", R_OK | W_OK) != 0)
+        return startupError("airSteam requires NVMM. Check that your computer supports "
+            "hardware virtualization and that it is enabled in the BIOS.");
+    if (access("/boot/system/lib/airDroid/qemu-system-x86_64", X_OK) != 0
+        || access("/boot/system/lib/airDroid/virgl_render_server", X_OK) != 0)
+        return startupError("Install airDroid from airStore to provide the virtual machine and graphics drivers.");
+
     // Lock before starting QEMU, including when launched from a shell.
     int guard = open("vm.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     struct flock lock{};
     lock.l_type = F_WRLCK;
     lock.l_whence = SEEK_SET;
     if (guard < 0 || fcntl(guard,F_SETLK,&lock) < 0) {
-        perror("airSteam lock");
-        return 1;
+        return startupError("Could not lock the airSteam disk. Close any other copy of airSteam "
+            "and check that your home folder is writable.");
     }
     char dir[]="/tmp/airSteam-XXXXXX";
     if (!mkdtemp(dir)) return 1;
@@ -571,7 +599,7 @@ int main()
     if (!pid) {
         int log=open("qemu.log",O_CREAT|O_TRUNC|O_WRONLY,0600);
         if (log>=0) {dup2(log,1);dup2(log,2);close(log);}
-        execl("./run-vm","./run-vm",path.Path(),memory,(char*)nullptr);
+        execl(runner.Path(),runner.Path(),path.Path(),memory,(char*)nullptr);
         _exit(127);
     }
     if (pid<0) { rmdir(dir); return 1; }

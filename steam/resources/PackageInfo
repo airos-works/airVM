@@ -1,0 +1,28 @@
+name airsteam
+version 0.1.0-1
+architecture x86_64
+summary "Launch Steam in a Linux virtual machine"
+description "An independent launcher for the Linux Steam client on x86_64 air/OS. Requires hardware virtualization, NVMM and a supported GPU. Steam downloads from Valve on first launch."
+packager "air/OS contributors"
+vendor "air/OS"
+copyrights {
+    "2026 airVM contributors"
+    "Valve Corporation (Steam icon)"
+    "Linux, BusyBox and Debian package contributors"
+}
+licenses { "airSteam" "GNU GPL v2" }
+urls { "https://github.com/airos-works/airVM/tree/main/steam" }
+provides {
+    airsteam = 0.1.0
+    app:airsteam = 0.1.0
+}
+requires {
+    haiku >= r1~beta6
+    airdroid >= 0.1.0
+    lib:libstdc++
+    lib:libgcc_s
+    lib:liblz4 >= 1
+    cmd:bash
+    cmd:awk
+    coreutils
+}

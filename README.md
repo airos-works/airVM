@@ -4,8 +4,10 @@ A native virtual machine manager for x86_64 air/OS. Use it to try an OS image
 or keep separate test installations for Summit. One guest runs at a time in
 its own console window. This is a development build.
 
-For a local Linux Steam session on x86_64 air/OS, see the separate
-[airSteam build and X12 validation notes](steam/README.md).
+For a local Linux Steam session on x86_64 air/OS, install **airSteam** from
+**airStore**. See [requirements, usage and known limits](steam/README.md).
+The automatic builds below are for airSteam. It uses airDroid’s QEMU and
+renderer and leaves the airVM machine list alone.
 
 ## First boot
 
